@@ -1,7 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
 import { config } from '../config';
-import { supabase } from '../config/supabase';
 import User, { IUser } from '../models/User';
 
 export interface AuthUser {
@@ -31,23 +30,28 @@ export const protect = async (req: AuthRequest, res: Response, next: NextFunctio
       return;
     }
 
-    const decoded = jwt.verify(token, config.jwt.secret) as { id: string };
+    const decoded = jwt.verify(token, config.jwt.secret) as {
+      id: string;
+      name?: string;
+      email?: string;
+      role?: string;
+    };
 
-    if (supabase) {
-      const { data, error } = await supabase.auth.admin.getUserById(decoded.id);
-      if (error || !data?.user) {
-        res.status(401).json({ success: false, message: 'User not found.' });
-        return;
-      }
-      const u = data.user;
+    // If the JWT was issued by us (login/register), it contains the user id.
+    // We trust our own signed JWT — no extra Supabase admin lookup needed.
+    if (decoded.id) {
+      // Build a minimal AuthUser from whatever the JWT carries
+      // For Supabase users the JWT only contains the id; name/email are in Supabase.
+      // We store name/email in user_metadata on login/register, but to avoid an
+      // admin API call we simply carry them in the JWT payload.
       req.user = {
-        id: u.id,
-        _id: u.id,
-        name: (u.user_metadata?.name as string) || u.email?.split('@')[0] || 'User',
-        email: u.email || '',
-        role: (u.user_metadata?.role as 'user' | 'admin') || 'user',
-        avatar: (u.user_metadata?.avatar as string) || '',
-        preferences: u.user_metadata?.preferences || {
+        id: decoded.id,
+        _id: decoded.id,
+        name: decoded.name || 'User',
+        email: decoded.email || '',
+        role: (decoded.role as 'user' | 'admin') || 'user',
+        avatar: '',
+        preferences: {
           favoriteGenres: [],
           preferredTypes: ['movie', 'series', 'anime'],
           preferredLanguages: [],
@@ -57,6 +61,7 @@ export const protect = async (req: AuthRequest, res: Response, next: NextFunctio
       return;
     }
 
+    // Fallback: MongoDB user lookup
     const user = await User.findById(decoded.id).select('-passwordHash');
     if (!user) {
       res.status(401).json({ success: false, message: 'User not found.' });

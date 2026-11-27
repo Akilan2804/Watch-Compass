@@ -3,11 +3,12 @@ import jwt from 'jsonwebtoken';
 import { z } from 'zod';
 import User from '../models/User';
 import { config } from '../config';
-import { supabase } from '../config/supabase';
+import { supabaseUser } from '../config/supabase';
 import { AuthRequest } from '../middleware/auth';
 
-const createToken = (id: string): string => {
-  return jwt.sign({ id }, config.jwt.secret as jwt.Secret, {
+// Embed name + email in JWT so middleware doesn't need Supabase admin lookup
+const createToken = (id: string, name?: string, email?: string): string => {
+  return jwt.sign({ id, name: name || '', email: email || '' }, config.jwt.secret as jwt.Secret, {
     expiresIn: config.jwt.expiresIn,
   } as jwt.SignOptions);
 };
@@ -45,6 +46,7 @@ const formatSupabaseUser = (u: any) => ({
   },
 });
 
+// ── Register ─────────────────────────────────────────────
 export const register = async (req: Request, res: Response): Promise<void> => {
   try {
     const parsed = registerSchema.safeParse(req.body);
@@ -55,19 +57,21 @@ export const register = async (req: Request, res: Response): Promise<void> => {
 
     const { name, email, password } = parsed.data;
 
-    if (supabase) {
-      const { data, error } = await supabase.auth.admin.createUser({
+    // ── Supabase path ──
+    if (supabaseUser) {
+      const { data, error } = await supabaseUser.auth.signUp({
         email,
         password,
-        email_confirm: true,
-        user_metadata: {
-          name,
-          role: 'user',
-          avatar: '',
-          preferences: {
-            favoriteGenres: [],
-            preferredTypes: ['movie', 'series', 'anime'],
-            preferredLanguages: [],
+        options: {
+          data: {
+            name,
+            role: 'user',
+            avatar: '',
+            preferences: {
+              favoriteGenres: [],
+              preferredTypes: ['movie', 'series', 'anime'],
+              preferredLanguages: [],
+            },
           },
         },
       });
@@ -82,7 +86,8 @@ export const register = async (req: Request, res: Response): Promise<void> => {
         return;
       }
 
-      const token = createToken(data.user.id);
+      const resolvedName = (data.user.user_metadata?.name as string) || name;
+      const token = createToken(data.user.id, resolvedName, data.user.email);
       setCookieToken(res, token);
 
       res.status(201).json({
@@ -93,6 +98,7 @@ export const register = async (req: Request, res: Response): Promise<void> => {
       return;
     }
 
+    // ── MongoDB fallback ──
     const existingUser = await User.findOne({ email });
     if (existingUser) {
       res.status(400).json({ success: false, message: 'Email already registered.' });
@@ -100,7 +106,7 @@ export const register = async (req: Request, res: Response): Promise<void> => {
     }
 
     const user = await User.create({ name, email, passwordHash: password });
-    const token = createToken(String(user._id));
+    const token = createToken(String(user._id), user.name, user.email);
     setCookieToken(res, token);
 
     res.status(201).json({
@@ -121,6 +127,7 @@ export const register = async (req: Request, res: Response): Promise<void> => {
   }
 };
 
+// ── Login ────────────────────────────────────────────────
 export const login = async (req: Request, res: Response): Promise<void> => {
   try {
     const parsed = loginSchema.safeParse(req.body);
@@ -131,28 +138,30 @@ export const login = async (req: Request, res: Response): Promise<void> => {
 
     const { email, password } = parsed.data;
 
-    if (supabase) {
-      let { data, error } = await supabase.auth.signInWithPassword({ email, password });
+    // ── Supabase path ──
+    if (supabaseUser) {
+      let { data, error } = await supabaseUser.auth.signInWithPassword({ email, password });
 
-      // Auto-provision demo account in Supabase Auth on first click
+      // Auto-provision demo account on first click
       if (error && email === 'cinephile@watchcompass.com' && password === 'Compass123!') {
-        const created = await supabase.auth.admin.createUser({
+        const created = await supabaseUser.auth.signUp({
           email,
           password,
-          email_confirm: true,
-          user_metadata: {
-            name: 'Cinephile Demo',
-            role: 'user',
-            avatar: '',
-            preferences: {
-              favoriteGenres: [],
-              preferredTypes: ['movie', 'series', 'anime'],
-              preferredLanguages: [],
+          options: {
+            data: {
+              name: 'Cinephile Demo',
+              role: 'user',
+              avatar: '',
+              preferences: {
+                favoriteGenres: [],
+                preferredTypes: ['movie', 'series', 'anime'],
+                preferredLanguages: [],
+              },
             },
           },
         });
         if (created.data?.user) {
-          ({ data, error } = await supabase.auth.signInWithPassword({ email, password }));
+          ({ data, error } = await supabaseUser.auth.signInWithPassword({ email, password }));
         }
       }
 
@@ -161,24 +170,27 @@ export const login = async (req: Request, res: Response): Promise<void> => {
         return;
       }
 
-      const token = createToken(data.user.id);
+      const u = data.user;
+      const resolvedName = (u.user_metadata?.name as string) || u.email?.split('@')[0] || 'User';
+      const token = createToken(u.id, resolvedName, u.email);
       setCookieToken(res, token);
 
       res.json({
         success: true,
         message: 'Logged in successfully.',
-        user: formatSupabaseUser(data.user),
+        user: formatSupabaseUser(u),
       });
       return;
     }
 
+    // ── MongoDB fallback ──
     const user = await User.findOne({ email });
     if (!user || !(await user.comparePassword(password))) {
       res.status(401).json({ success: false, message: 'Invalid email or password.' });
       return;
     }
 
-    const token = createToken(String(user._id));
+    const token = createToken(String(user._id), user.name, user.email);
     setCookieToken(res, token);
 
     res.json({
@@ -199,11 +211,13 @@ export const login = async (req: Request, res: Response): Promise<void> => {
   }
 };
 
+// ── Logout ───────────────────────────────────────────────
 export const logout = (_req: Request, res: Response): void => {
   res.clearCookie('token');
   res.json({ success: true, message: 'Logged out successfully.' });
 };
 
+// ── Get Current User ─────────────────────────────────────
 export const getMe = async (req: AuthRequest, res: Response): Promise<void> => {
   if (!req.user) {
     res.status(401).json({ success: false, message: 'Not authenticated.' });

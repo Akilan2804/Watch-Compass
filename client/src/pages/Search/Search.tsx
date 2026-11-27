@@ -10,12 +10,13 @@ import {
   FiInfo,
   FiExternalLink,
   FiGlobe,
-  FiCompass,
-  FiShuffle
+  FiShuffle,
+  FiGrid
 } from 'react-icons/fi';
 import { titlesAPI, finderAPI, discoverAPI } from '../../services/api';
 import type { NormalizedTitle } from '../../types';
 import TitleCard, { TitleCardSkeleton } from '../../components/TitleCard/TitleCard';
+import VoronoiFinder from '../../components/VoronoiFinder/VoronoiFinder';
 import TopBar from '../../components/TopBar/TopBar';
 import './Search.css';
 
@@ -123,16 +124,83 @@ export default function Search() {
   // Selected movie for the editorial details modal (matching Premieres news)
   const [selectedMovie, setSelectedMovie] = useState<EditorialModalItem | null>(null);
 
-  // "Nothing to Watch?" instant finder state (active when search box is empty)
+  // "Nothing to Watch?" Voronoi universe state
+  const [viewMode, setViewMode] = useState<'voronoi' | 'grid'>('voronoi');
   const [ntwCategory, setNtwCategory] = useState<'all' | 'movie' | 'series' | 'anime'>('all');
-  const [ntwMood, setNtwMood] = useState<string>('mind_bending');
-  const [ntwRuntime, setNtwRuntime] = useState<'' | 'short' | 'medium' | 'long'>('');
+  const [ntwMood, setNtwMood] = useState<string>('all');
   const [ntwResults, setNtwResults] = useState<NormalizedTitle[]>([]);
-  const [ntwSpotlight, setNtwSpotlight] = useState<NormalizedTitle | null>(null);
   const [ntwLoading, setNtwLoading] = useState(false);
-  const [ntwHasSearched, setNtwHasSearched] = useState(false);
+  const [universeSeed, setUniverseSeed] = useState(1);
 
   const searchInputRef = useRef<HTMLInputElement>(null);
+
+  // Load 40 titles for the interactive Voronoi universe whenever category, mood, or shuffle seed changes
+  useEffect(() => {
+    if (query.trim()) return;
+    let cancelled = false;
+    setNtwLoading(true);
+
+    const loadUniverse = async () => {
+      try {
+        let items: NormalizedTitle[] = [];
+        if (ntwMood !== 'all') {
+          const moodObj = NOTHING_TO_WATCH_MOODS.find((m) => m.id === ntwMood) || NOTHING_TO_WATCH_MOODS[0];
+          if (ntwCategory === 'all') {
+            const [r1, r2] = await Promise.all([
+              discoverAPI.mood(ntwMood, universeSeed),
+              discoverAPI.mood(ntwMood, universeSeed + 1),
+            ]);
+            items = [...(r1.data?.results || []), ...(r2.data?.results || [])];
+          } else {
+            const [r1, r2] = await Promise.all([
+              finderAPI.find({
+                type: ntwCategory,
+                genre: ntwCategory === 'anime' ? moodObj.anilistGenre : moodObj.tmdbGenres,
+                minRating: 6.8,
+                sort: 'popularity',
+                page: universeSeed,
+              }),
+              finderAPI.find({
+                type: ntwCategory,
+                genre: ntwCategory === 'anime' ? moodObj.anilistGenre : moodObj.tmdbGenres,
+                minRating: 6.8,
+                sort: 'popularity',
+                page: universeSeed + 1,
+              }),
+            ]);
+            items = [...(r1.data?.results || []), ...(r2.data?.results || [])];
+          }
+        } else {
+          const targetType = ntwCategory === 'all' ? 'movie' : ntwCategory;
+          const [r1, r2] = await Promise.all([
+            finderAPI.find({ type: targetType, minRating: 7.0, sort: 'popularity', page: universeSeed }),
+            finderAPI.find({ type: targetType, minRating: 7.0, sort: 'popularity', page: universeSeed + 1 }),
+          ]);
+          items = [...(r1.data?.results || []), ...(r2.data?.results || [])];
+        }
+
+        // Deduplicate by externalId and cap at 42 cells for crisp Voronoi density
+        const seen = new Set<string>();
+        const unique = items.filter((t) => {
+          const k = `${t.source}-${t.externalId}`;
+          if (seen.has(k)) return false;
+          seen.add(k);
+          return true;
+        }).slice(0, 42);
+
+        if (!cancelled) setNtwResults(unique);
+      } catch (err) {
+        console.error('Voronoi universe load error:', err);
+      } finally {
+        if (!cancelled) setNtwLoading(false);
+      }
+    };
+
+    loadUniverse();
+    return () => {
+      cancelled = true;
+    };
+  }, [ntwCategory, ntwMood, universeSeed, query]);
 
   // Live search as user types with smooth 220ms debounce
   useEffect(() => {
@@ -236,55 +304,12 @@ export default function Search() {
     }
   };
 
-  const runNothingToWatch = async (
-    moodId: string,
-    category: 'all' | 'movie' | 'series' | 'anime',
-    runtime: '' | 'short' | 'medium' | 'long',
-    surprise = false
-  ) => {
-    setNtwLoading(true);
-    setNtwHasSearched(true);
-    const page = surprise ? Math.floor(Math.random() * 3) + 1 : 1;
-    const moodObj = NOTHING_TO_WATCH_MOODS.find((m) => m.id === moodId) || NOTHING_TO_WATCH_MOODS[0];
-
-    try {
-      let items: NormalizedTitle[] = [];
-      if (category === 'all' && !runtime) {
-        const res = await discoverAPI.mood(moodId, page);
-        items = res.data?.results || [];
-      } else {
-        const res = await finderAPI.find({
-          type: category === 'all' ? 'movie' : category,
-          genre: category === 'anime' ? moodObj.anilistGenre : moodObj.tmdbGenres,
-          minRating: 7.0,
-          runtime: runtime || undefined,
-          sort: 'popularity',
-          page,
-        });
-        items = res.data?.results || [];
-      }
-
-      if (surprise && items.length > 0) {
-        const pick = items[Math.floor(Math.random() * Math.min(items.length, 10))];
-        setNtwSpotlight(pick);
-      } else {
-        setNtwSpotlight(null);
-      }
-      setNtwResults(items);
-    } catch (err) {
-      console.error('Nothing to Watch finder error:', err);
-      setNtwResults([]);
-      setNtwSpotlight(null);
-    } finally {
-      setNtwLoading(false);
-    }
+  const handleShuffleUniverse = () => {
+    setUniverseSeed((prev) => (prev >= 5 ? 1 : prev + 2));
   };
 
-  const handleSurpriseMe = () => {
-    const randomMood = NOTHING_TO_WATCH_MOODS[Math.floor(Math.random() * NOTHING_TO_WATCH_MOODS.length)].id;
-    setNtwMood(randomMood);
-    runNothingToWatch(randomMood, ntwCategory, ntwRuntime, true);
-  };
+  const activeTitles = query.trim() ? results : ntwResults;
+  const activeLoading = query.trim() ? loading : ntwLoading;
 
   return (
     <div className="search-page-wrapper">
@@ -340,248 +365,137 @@ export default function Search() {
         <TopBar />
       </div>
 
-      <div className="search-page container" id="search-page">
-        {/* Search Header Bar */}
-        <div className="search-header-box">
-          {/* Search Input & Button Form */}
-          <form className="search-form-row" onSubmit={handleManualSearch}>
-            <div className="search-input-wrapper glass">
-              <FiSearch className="search-bar-icon" />
-              <input
-                ref={searchInputRef}
-                type="text"
-                className="search-large-input"
-                placeholder="Type a title, anime, franchise, or keywords..."
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                autoFocus
-                id="global-search-input"
-                autoComplete="off"
-              />
-              {query && (
+      {/* ── Main Global Finder Workspace: Voronoi Universe + Floating HUD ── */}
+      <div className="voronoi-finder-shell" id="search-page">
+        {/* Floating Top HUD */}
+        <div className="voronoi-hud-top">
+          <div className="voronoi-hud-row">
+            <form className="voronoi-search-form" onSubmit={handleManualSearch}>
+              <div className="voronoi-search-pill">
+                <FiSearch className="voronoi-search-icon" />
+                <input
+                  ref={searchInputRef}
+                  type="text"
+                  className="voronoi-search-input"
+                  placeholder="There's nothing to watch… search or explore the map"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  id="global-search-input"
+                  autoComplete="off"
+                />
+                {query && (
+                  <button
+                    type="button"
+                    className="voronoi-clear-btn"
+                    onClick={handleClear}
+                    title="Clear search"
+                  >
+                    <FiX />
+                  </button>
+                )}
+              </div>
+            </form>
+
+            <div className="voronoi-hud-actions">
+              <button
+                type="button"
+                className="voronoi-hud-btn"
+                onClick={handleShuffleUniverse}
+                disabled={activeLoading}
+                title="Load a fresh batch of titles"
+              >
+                <FiShuffle size={14} /> Shuffle
+              </button>
+              <button
+                type="button"
+                className={`voronoi-hud-btn ${viewMode === 'grid' ? 'active' : ''}`}
+                onClick={() => setViewMode((v) => (v === 'voronoi' ? 'grid' : 'voronoi'))}
+                title="Toggle Voronoi Map / Grid View"
+              >
+                {viewMode === 'voronoi' ? <><FiGrid size={14} /> Grid</> : <><FiGlobe size={14} /> Voronoi Map</>}
+              </button>
+            </div>
+          </div>
+
+          {/* Floating Category & Mood Pills */}
+          {!query.trim() && (
+            <div className="voronoi-filter-strip">
+              <div className="voronoi-chip-group">
+                {([
+                  { key: 'all', label: 'All' },
+                  { key: 'movie', label: 'Movies' },
+                  { key: 'series', label: 'TV Shows' },
+                  { key: 'anime', label: 'Anime' },
+                ] as const).map((cat) => (
+                  <button
+                    key={cat.key}
+                    type="button"
+                    className={`voronoi-chip ${ntwCategory === cat.key ? 'active' : ''}`}
+                    onClick={() => setNtwCategory(cat.key)}
+                  >
+                    {cat.label}
+                  </button>
+                ))}
+              </div>
+
+              <span className="voronoi-chip-divider" />
+
+              <div className="voronoi-chip-group">
                 <button
                   type="button"
-                  className="search-clear-btn"
-                  onClick={handleClear}
-                  title="Clear search"
+                  className={`voronoi-chip ${ntwMood === 'all' ? 'active' : ''}`}
+                  onClick={() => setNtwMood('all')}
                 >
-                  <FiX />
+                  ✨ Top Picks
                 </button>
-              )}
+                {NOTHING_TO_WATCH_MOODS.map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    className={`voronoi-chip ${ntwMood === m.id ? 'active' : ''}`}
+                    onClick={() => setNtwMood(m.id)}
+                  >
+                    {m.emoji} {m.label}
+                  </button>
+                ))}
+              </div>
             </div>
-
-            <button
-              type="submit"
-              className="search-submit-btn"
-              id="search-submit-btn"
-              disabled={!query.trim()}
-            >
-              <FiSearch /> Search
-            </button>
-          </form>
+          )}
         </div>
 
-        {/* ── Live Search Results Displayed in Cards as User Types ── */}
-        {query.trim() && (
-          <div className="search-results-section fade-in">
-            <div className="search-results-header">
-              <h2 className="search-results-title">
-                {loading && results.length === 0
-                  ? `Searching for "${query.trim()}"...`
-                  : results.length > 0
-                  ? `Matching Titles (${results.length})`
-                  : !loading
-                  ? `No titles found for "${query.trim()}"`
-                  : ''}
-              </h2>
-            </div>
-
-            {loading && results.length === 0 ? (
+        {/* Interactive Voronoi Canvas OR Grid View */}
+        {viewMode === 'voronoi' ? (
+          <VoronoiFinder
+            titles={activeTitles}
+            loading={activeLoading}
+            onSelectTitle={handleOpenModal}
+          />
+        ) : (
+          <div className="voronoi-grid-scroll container">
+            {activeLoading && activeTitles.length === 0 ? (
               <div className="titles-grid">
                 {Array.from({ length: 8 }).map((_, i) => (
                   <TitleCardSkeleton key={i} />
                 ))}
               </div>
-            ) : results.length > 0 ? (
+            ) : activeTitles.length > 0 ? (
               <div className="titles-grid">
-                {results.map((title) => (
+                {activeTitles.map((title) => (
                   <TitleCard
-                    key={`${title.source}-${title.id}`}
+                    key={`grid-${title.source}-${title.id}`}
                     title={title}
                     onCardClick={handleOpenModal}
                   />
                 ))}
               </div>
-            ) : !loading ? (
+            ) : (
               <div className="search-no-results glass">
                 <FiSearch size={32} style={{ color: '#888', marginBottom: 10, display: 'inline-block' }} />
-                <h3>No titles found matching "{query.trim()}"</h3>
-                <p>Check your spelling or try searching for another title, actor, or genre.</p>
-              </div>
-            ) : null}
-          </div>
-        )}
-
-        {/* ── "Nothing to Watch?" Instant Mood & Time Finder (when search is empty) ── */}
-        {!query.trim() && (
-          <section className="ntw-section fade-in" id="nothing-to-watch-finder">
-            <div className="ntw-card glass">
-              <div className="ntw-header">
-                <div className="ntw-badge">
-                  <FiCompass /> NOTHING TO WATCH?
-                </div>
-                <h1 className="ntw-title">
-                  Let Watch Compass pick your next obsession
-                </h1>
-                <p className="ntw-subtitle">
-                  Pick your vibe and how much time you have — we’ll surface top-rated hidden gems and crowd-pleasers instantly.
-                </p>
-              </div>
-
-              {/* Category & Runtime Row */}
-              <div className="ntw-controls-grid">
-                <div className="ntw-control-group">
-                  <span className="ntw-label">FORMAT</span>
-                  <div className="ntw-pills">
-                    {([
-                      { key: 'all', label: 'Everything' },
-                      { key: 'movie', label: 'Movies' },
-                      { key: 'series', label: 'TV Shows' },
-                      { key: 'anime', label: 'Anime' },
-                    ] as const).map((cat) => (
-                      <button
-                        key={cat.key}
-                        type="button"
-                        className={`ntw-pill ${ntwCategory === cat.key ? 'active' : ''}`}
-                        onClick={() => setNtwCategory(cat.key)}
-                      >
-                        {cat.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="ntw-control-group">
-                  <span className="ntw-label">TIME AVAILABLE</span>
-                  <div className="ntw-pills">
-                    {([
-                      { key: '', label: 'Any Length' },
-                      { key: 'short', label: 'Quick (< 90m)' },
-                      { key: 'medium', label: 'Standard (90–150m)' },
-                      { key: 'long', label: 'Epic (150m+)' },
-                    ] as const).map((rt) => (
-                      <button
-                        key={rt.key || 'any'}
-                        type="button"
-                        className={`ntw-pill ${ntwRuntime === rt.key ? 'active' : ''}`}
-                        onClick={() => setNtwRuntime(rt.key)}
-                      >
-                        {rt.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              </div>
-
-              {/* Mood Selector */}
-              <div className="ntw-mood-block">
-                <span className="ntw-label">HOW ARE YOU FEELING?</span>
-                <div className="ntw-mood-grid">
-                  {NOTHING_TO_WATCH_MOODS.map((m) => (
-                    <button
-                      key={m.id}
-                      type="button"
-                      className={`ntw-mood-btn ${ntwMood === m.id ? 'active' : ''}`}
-                      onClick={() => setNtwMood(m.id)}
-                    >
-                      <span className="ntw-mood-emoji">{m.emoji}</span>
-                      <span>{m.label}</span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* Action Buttons */}
-              <div className="ntw-actions">
-                <button
-                  type="button"
-                  className="ntw-btn-primary"
-                  onClick={() => runNothingToWatch(ntwMood, ntwCategory, ntwRuntime, false)}
-                  disabled={ntwLoading}
-                >
-                  <FiCompass /> {ntwLoading ? 'Finding Picks...' : 'Find Something to Watch'}
-                </button>
-                <button
-                  type="button"
-                  className="ntw-btn-surprise"
-                  onClick={handleSurpriseMe}
-                  disabled={ntwLoading}
-                >
-                  <FiShuffle /> Surprise Me!
-                </button>
-              </div>
-            </div>
-
-            {/* Surprise Spotlight Pick */}
-            {ntwSpotlight && !ntwLoading && (
-              <div className="ntw-spotlight glass fade-in">
-                <img
-                  src={ntwSpotlight.posterPath}
-                  alt={ntwSpotlight.title}
-                  className="ntw-spotlight-poster"
-                />
-                <div className="ntw-spotlight-info">
-                  <span className="ntw-spotlight-tag">🎯 TONIGHT’S SURPRISE PICK</span>
-                  <h2 className="ntw-spotlight-title">{ntwSpotlight.title}</h2>
-                  <div className="ntw-spotlight-meta">
-                    <span>★ {ntwSpotlight.rating?.toFixed(1)}</span>
-                    {ntwSpotlight.year && <span>{ntwSpotlight.year}</span>}
-                    <span>{ntwSpotlight.type.toUpperCase()}</span>
-                  </div>
-                  <p className="ntw-spotlight-overview">{ntwSpotlight.overview}</p>
-                  <button
-                    type="button"
-                    className="ntw-btn-primary"
-                    onClick={() => handleOpenModal(ntwSpotlight)}
-                  >
-                    <FiInfo /> View Details & Trailer
-                  </button>
-                </div>
+                <h3>No titles found</h3>
+                <p>Try clearing your search or shuffling the universe.</p>
               </div>
             )}
-
-            {/* Results Grid */}
-            {ntwLoading ? (
-              <div className="titles-grid" style={{ marginTop: '1.5rem' }}>
-                {Array.from({ length: 8 }).map((_, i) => (
-                  <TitleCardSkeleton key={i} />
-                ))}
-              </div>
-            ) : ntwHasSearched && ntwResults.length > 0 ? (
-              <div className="search-results-section" style={{ marginTop: '1.75rem' }}>
-                <div className="search-results-header">
-                  <h2 className="search-results-title">
-                    Recommended For You ({ntwResults.length})
-                  </h2>
-                </div>
-                <div className="titles-grid">
-                  {ntwResults.map((title) => (
-                    <TitleCard
-                      key={`ntw-${title.source}-${title.id}`}
-                      title={title}
-                      onCardClick={handleOpenModal}
-                    />
-                  ))}
-                </div>
-              </div>
-            ) : ntwHasSearched ? (
-              <div className="search-no-results glass" style={{ marginTop: '1.5rem' }}>
-                <FiCompass size={32} style={{ color: '#888', marginBottom: 10, display: 'inline-block' }} />
-                <h3>No matches for that exact combo</h3>
-                <p>Try switching Format to “Everything” or Length to “Any Length” and roll again.</p>
-              </div>
-            ) : null}
-          </section>
+          </div>
         )}
       </div>
 

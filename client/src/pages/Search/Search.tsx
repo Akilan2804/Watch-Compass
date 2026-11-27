@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useSearchParams, Link, useNavigate } from 'react-router-dom';
 import {
   FiSearch,
@@ -10,13 +10,11 @@ import {
   FiInfo,
   FiExternalLink,
   FiGlobe,
-  FiShuffle,
-  FiGrid,
   FiPlus,
   FiCheck,
   FiHeart
 } from 'react-icons/fi';
-import { titlesAPI, finderAPI, discoverAPI } from '../../services/api';
+import { titlesAPI, finderAPI } from '../../services/api';
 import type { NormalizedTitle } from '../../types';
 import TitleCard, { TitleCardSkeleton } from '../../components/TitleCard/TitleCard';
 import VoronoiFinder from '../../components/VoronoiFinder/VoronoiFinder';
@@ -64,25 +62,6 @@ const LANGUAGE_LABELS: Record<string, string> = {
   zh: 'Chinese',
 };
 
-interface MoodChoice {
-  id: string;
-  label: string;
-  emoji: string;
-  tmdbGenres: string;
-  anilistGenre: string;
-}
-
-const NOTHING_TO_WATCH_MOODS: MoodChoice[] = [
-  { id: 'mind_bending',  label: 'Mind-Bending',      emoji: '🧠', tmdbGenres: '878,9648',     anilistGenre: 'Sci-Fi' },
-  { id: 'action_packed', label: 'Action-Packed',     emoji: '💥', tmdbGenres: '28,12',        anilistGenre: 'Action' },
-  { id: 'feel_good',     label: 'Feel-Good & Cozy',  emoji: '☀️', tmdbGenres: '35,10751',     anilistGenre: 'Comedy' },
-  { id: 'dark_thriller', label: 'Dark & Thrilling',  emoji: '🔪', tmdbGenres: '53,80,9648',   anilistGenre: 'Thriller' },
-  { id: 'heartwarming',  label: 'Heartwarming',      emoji: '❤️', tmdbGenres: '18,10749',     anilistGenre: 'Drama' },
-  { id: 'short_funny',   label: 'Quick & Funny',     emoji: '😂', tmdbGenres: '35',           anilistGenre: 'Comedy' },
-  { id: 'scary',         label: 'Late-Night Scary',  emoji: '👻', tmdbGenres: '27,9648',      anilistGenre: 'Horror' },
-  { id: 'epic_fantasy',  label: 'Epic Fantasy',      emoji: '🐉', tmdbGenres: '14,12',        anilistGenre: 'Fantasy' },
-];
-
 function toEditorialItem(title: NormalizedTitle): EditorialModalItem {
   const langKey = (title.language || 'en').toLowerCase();
   const langName = LANGUAGE_LABELS[langKey] || langKey.toUpperCase();
@@ -117,31 +96,25 @@ function toEditorialItem(title: NormalizedTitle): EditorialModalItem {
 }
 
 export default function Search() {
-  const [searchParams, setSearchParams] = useSearchParams();
+  const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const initialQuery = searchParams.get('q') || '';
 
-  const [query, setQuery] = useState(initialQuery);
+  const [query] = useState(initialQuery);
   const [results, setResults] = useState<NormalizedTitle[]>([]);
   const [loading, setLoading] = useState(false);
 
   // Selected movie for the editorial details modal (matching Premieres news)
   const [selectedMovie, setSelectedMovie] = useState<EditorialModalItem | null>(null);
 
-  // "Nothing to Watch?" Voronoi / Fisheye universe state
-  const [viewMode, setViewMode] = useState<'voronoi' | 'grid'>('voronoi');
-  const [ntwCategory, setNtwCategory] = useState<'all' | 'movie' | 'series' | 'anime'>('all');
-  const [ntwMood, setNtwMood] = useState<string>('all');
+  // "Nothing to Watch?" dense fisheye universe state (300+ unique movies)
   const [ntwResults, setNtwResults] = useState<NormalizedTitle[]>([]);
   const [ntwLoading, setNtwLoading] = useState(false);
-  const [universeSeed, setUniverseSeed] = useState(1);
 
   // Live lens hover & top-left floating inspector card (nothing-to-watch.port80.ch style)
   const [hoveredLensTitle, setHoveredLensTitle] = useState<NormalizedTitle | null>(null);
   const [inspectorOpen, setInspectorOpen] = useState(false);
   const { isInList, getStatus, addToList, removeFromList } = useMyList();
-
-  const searchInputRef = useRef<HTMLInputElement>(null);
 
   const handleHoverTitle = useCallback((t: NormalizedTitle | null) => {
     setHoveredLensTitle(t);
@@ -152,60 +125,57 @@ export default function Search() {
     setInspectorOpen(true);
   }, []);
 
-  // Load ~80 titles for the dense fisheye poster mosaic
+  // Load 300+ unique movies across multiple pages & sorts for a rich, non-repetitive mosaic
   useEffect(() => {
     if (query.trim()) return;
     let cancelled = false;
     setNtwLoading(true);
 
+    const dedupe = (list: NormalizedTitle[]) => {
+      const seen = new Set<string>();
+      return list.filter((t) => {
+        if (!t.posterPath) return false;
+        const k = `${t.source}-${t.externalId}`;
+        if (seen.has(k)) return false;
+        seen.add(k);
+        return true;
+      });
+    };
+
     const loadUniverse = async () => {
       try {
-        const pages = [universeSeed, universeSeed + 1, universeSeed + 2, universeSeed + 3];
-        let items: NormalizedTitle[] = [];
-
-        if (ntwMood !== 'all') {
-          const moodObj = NOTHING_TO_WATCH_MOODS.find((m) => m.id === ntwMood) || NOTHING_TO_WATCH_MOODS[0];
-          const responses = await Promise.all(
-            pages.map((p) =>
-              ntwCategory === 'all'
-                ? discoverAPI.mood(ntwMood, p)
-                : finderAPI.find({
-                    type: ntwCategory,
-                    genre: ntwCategory === 'anime' ? moodObj.anilistGenre : moodObj.tmdbGenres,
-                    minRating: 6.5,
-                    sort: 'popularity',
-                    page: p,
-                  })
-            )
-          );
-          items = responses.flatMap((r) => r.data?.results || []);
-        } else {
-          const targetType = ntwCategory === 'all' ? 'movie' : ntwCategory;
-          const responses = await Promise.all(
-            pages.map((p) =>
-              finderAPI.find({ type: targetType, minRating: 6.8, sort: 'popularity', page: p })
-            )
-          );
-          items = responses.flatMap((r) => r.data?.results || []);
-        }
-
-        const seen = new Set<string>();
-        const unique = items.filter((t) => {
-          const k = `${t.source}-${t.externalId}`;
-          if (seen.has(k)) return false;
-          seen.add(k);
-          return true;
-        });
+        // Wave 1: fast initial batch (pages 1-6 -> ~120 unique movies)
+        const wave1 = await Promise.all(
+          [1, 2, 3, 4, 5, 6].map((p) =>
+            finderAPI.find({ type: 'movie', minRating: 6.4, sort: 'popularity', page: p })
+          )
+        );
+        const firstBatch = dedupe(wave1.flatMap((r) => r.data?.results || []));
 
         if (!cancelled) {
-          setNtwResults(unique);
-          if (unique.length > 0) {
-            setHoveredLensTitle(unique[0]);
+          setNtwResults(firstBatch);
+          if (firstBatch.length > 0) {
+            setHoveredLensTitle(firstBatch[0]);
           }
+          setNtwLoading(false);
+        }
+
+        // Wave 2: expand to 320+ unique movies in the background (more pages + top rated)
+        const wave2 = await Promise.all([
+          ...[7, 8, 9, 10, 11, 12, 13, 14].map((p) =>
+            finderAPI.find({ type: 'movie', minRating: 6.2, sort: 'popularity', page: p })
+          ),
+          ...[1, 2, 3, 4].map((p) =>
+            finderAPI.find({ type: 'movie', minRating: 7.2, sort: 'rating', page: p })
+          ),
+        ]);
+        const combined = dedupe([...firstBatch, ...wave2.flatMap((r) => r.data?.results || [])]);
+
+        if (!cancelled && combined.length > firstBatch.length) {
+          setNtwResults(combined);
         }
       } catch (err) {
         console.error('Fisheye universe load error:', err);
-      } finally {
         if (!cancelled) setNtwLoading(false);
       }
     };
@@ -214,7 +184,7 @@ export default function Search() {
     return () => {
       cancelled = true;
     };
-  }, [ntwCategory, ntwMood, universeSeed, query]);
+  }, [query]);
 
   // Live search as user types with smooth 220ms debounce
   useEffect(() => {
@@ -296,32 +266,6 @@ export default function Search() {
     enrichMovieDetails(item);
   };
 
-  const handleManualSearch = (e: React.FormEvent) => {
-    e.preventDefault();
-    const trimmed = query.trim();
-    if (!trimmed) return;
-    setSearchParams({ q: trimmed });
-    setLoading(true);
-    titlesAPI.search(trimmed, 1).then((res) => {
-      const fetched = res.data.results || [];
-      setResults(fetched);
-    }).catch(console.error).finally(() => setLoading(false));
-  };
-
-  const handleClear = () => {
-    setQuery('');
-    setSearchParams({});
-    setResults([]);
-    setSelectedMovie(null);
-    if (searchInputRef.current) {
-      searchInputRef.current.focus();
-    }
-  };
-
-  const handleShuffleUniverse = () => {
-    setUniverseSeed((prev) => (prev >= 5 ? 1 : prev + 2));
-  };
-
   const activeTitles = query.trim() ? results : ntwResults;
   const activeLoading = query.trim() ? loading : ntwLoading;
 
@@ -379,106 +323,35 @@ export default function Search() {
         <TopBar />
       </div>
 
-      {/* ── Main Global Finder Workspace: Voronoi Universe + Floating HUD ── */}
+      {/* ── Main Global Finder Workspace: Full-Bleed Fisheye Poster Universe ── */}
       <div className="voronoi-finder-shell" id="search-page">
-        {/* Floating Top HUD */}
-        <div className="voronoi-hud-top">
-          <div className="voronoi-hud-row">
-            <form className="voronoi-search-form" onSubmit={handleManualSearch}>
-              <div className="voronoi-search-pill">
-                <FiSearch className="voronoi-search-icon" />
-                <input
-                  ref={searchInputRef}
-                  type="text"
-                  className="voronoi-search-input"
-                  placeholder="There's nothing to watch… search or explore the map"
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                  id="global-search-input"
-                  autoComplete="off"
-                />
-                {query && (
-                  <button
-                    type="button"
-                    className="voronoi-clear-btn"
-                    onClick={handleClear}
-                    title="Clear search"
-                  >
-                    <FiX />
-                  </button>
-                )}
+        {query.trim() ? (
+          <div className="voronoi-grid-scroll container" style={{ paddingTop: '2rem' }}>
+            {activeLoading && activeTitles.length === 0 ? (
+              <div className="titles-grid">
+                {Array.from({ length: 8 }).map((_, i) => (
+                  <TitleCardSkeleton key={i} />
+                ))}
               </div>
-            </form>
-
-            <div className="voronoi-hud-actions">
-              <button
-                type="button"
-                className="voronoi-hud-btn"
-                onClick={handleShuffleUniverse}
-                disabled={activeLoading}
-                title="Load a fresh batch of titles"
-              >
-                <FiShuffle size={14} /> Shuffle
-              </button>
-              <button
-                type="button"
-                className={`voronoi-hud-btn ${viewMode === 'grid' ? 'active' : ''}`}
-                onClick={() => setViewMode((v) => (v === 'voronoi' ? 'grid' : 'voronoi'))}
-                title="Toggle Voronoi Map / Grid View"
-              >
-                {viewMode === 'voronoi' ? <><FiGrid size={14} /> Grid</> : <><FiGlobe size={14} /> Voronoi Map</>}
-              </button>
-            </div>
+            ) : activeTitles.length > 0 ? (
+              <div className="titles-grid">
+                {activeTitles.map((title) => (
+                  <TitleCard
+                    key={`grid-${title.source}-${title.id}`}
+                    title={title}
+                    onCardClick={handleOpenModal}
+                  />
+                ))}
+              </div>
+            ) : (
+              <div className="search-no-results glass">
+                <FiSearch size={32} style={{ color: '#888', marginBottom: 10, display: 'inline-block' }} />
+                <h3>No titles found</h3>
+                <p>Try searching for another movie, show, or anime.</p>
+              </div>
+            )}
           </div>
-
-          {/* Floating Category & Mood Pills */}
-          {!query.trim() && (
-            <div className="voronoi-filter-strip">
-              <div className="voronoi-chip-group">
-                {([
-                  { key: 'all', label: 'All' },
-                  { key: 'movie', label: 'Movies' },
-                  { key: 'series', label: 'TV Shows' },
-                  { key: 'anime', label: 'Anime' },
-                ] as const).map((cat) => (
-                  <button
-                    key={cat.key}
-                    type="button"
-                    className={`voronoi-chip ${ntwCategory === cat.key ? 'active' : ''}`}
-                    onClick={() => setNtwCategory(cat.key)}
-                  >
-                    {cat.label}
-                  </button>
-                ))}
-              </div>
-
-              <span className="voronoi-chip-divider" />
-
-              <div className="voronoi-chip-group">
-                <button
-                  type="button"
-                  className={`voronoi-chip ${ntwMood === 'all' ? 'active' : ''}`}
-                  onClick={() => setNtwMood('all')}
-                >
-                  ✨ Top Picks
-                </button>
-                {NOTHING_TO_WATCH_MOODS.map((m) => (
-                  <button
-                    key={m.id}
-                    type="button"
-                    className={`voronoi-chip ${ntwMood === m.id ? 'active' : ''}`}
-                    onClick={() => setNtwMood(m.id)}
-                  >
-                    {m.emoji} {m.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-        </div>
-
-        {/* Interactive Fisheye Mosaic OR Grid View */}
-        {viewMode === 'voronoi' ? (
+        ) : (
           <>
             <VoronoiFinder
               titles={activeTitles}
@@ -607,32 +480,6 @@ export default function Search() {
               </div>
             )}
           </>
-        ) : (
-          <div className="voronoi-grid-scroll container">
-            {activeLoading && activeTitles.length === 0 ? (
-              <div className="titles-grid">
-                {Array.from({ length: 8 }).map((_, i) => (
-                  <TitleCardSkeleton key={i} />
-                ))}
-              </div>
-            ) : activeTitles.length > 0 ? (
-              <div className="titles-grid">
-                {activeTitles.map((title) => (
-                  <TitleCard
-                    key={`grid-${title.source}-${title.id}`}
-                    title={title}
-                    onCardClick={handleOpenModal}
-                  />
-                ))}
-              </div>
-            ) : (
-              <div className="search-no-results glass">
-                <FiSearch size={32} style={{ color: '#888', marginBottom: 10, display: 'inline-block' }} />
-                <h3>No titles found</h3>
-                <p>Try clearing your search or shuffling the universe.</p>
-              </div>
-            )}
-          </div>
         )}
       </div>
 

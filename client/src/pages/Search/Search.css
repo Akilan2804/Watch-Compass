@@ -1068,7 +1068,7 @@
 /* Top-Center Hover Title HUD */
 .ntw-center-hud {
   position: absolute;
-  top: 112px;
+  top: 26px;
   left: 50%;
   transform: translateX(-50%);
   z-index: 18;
@@ -1164,7 +1164,7 @@
 /* Top-Left Floating Backdrop Card (nothing-to-watch.port80.ch style) */
 .ntw-inspector-card {
   position: absolute;
-  top: 112px;
+  top: 26px;
   left: 20px;
   z-index: 24;
   width: min(400px, calc(100vw - 40px));

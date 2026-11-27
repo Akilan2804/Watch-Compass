@@ -84,7 +84,7 @@ export default function Finder() {
   );
 
   // Sub-bar tabs: 'mylist' | 'trending' | 'premieres'
-  const [subTab, setSubTab] = useState<'mylist' | 'trending' | 'premieres'>('trending');
+  const [subTab] = useState<'mylist' | 'trending' | 'premieres'>('trending');
 
   // Filters state
   const [searchQuery, setSearchQuery] = useState('');
@@ -375,8 +375,8 @@ export default function Finder() {
               <FiGlobe size={14} /> GLOBAL FINDER
             </button>
             <button
-              className={`subnav-link ${subTab === 'mylist' ? 'active' : ''}`}
-              onClick={() => setSubTab('mylist')}
+              className="subnav-link"
+              onClick={() => navigate('/library')}
             >
               MY LIST
             </button>

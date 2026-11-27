@@ -7,9 +7,37 @@
   min-height: 100vh;
   background: #0B0B0B;
   color: #F8F1E7;
-  padding: 4.5rem 2rem 5rem;
+  padding: 1.5rem 2rem 5rem;
   max-width: 1400px;
   margin: 0 auto;
+}
+
+.mylist-topbar-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 1.75rem;
+  gap: 1rem;
+}
+
+.mylist-back-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem 1rem;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(248, 241, 231, 0.14);
+  color: #F8F1E7;
+  font-size: 0.85rem;
+  font-weight: 600;
+  text-decoration: none;
+  transition: background 0.2s, border-color 0.2s;
+}
+
+.mylist-back-btn:hover {
+  background: rgba(91, 15, 24, 0.5);
+  border-color: rgba(196, 154, 108, 0.45);
 }
 
 /* ── Header ── */

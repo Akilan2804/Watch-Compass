@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { FiBookmark, FiTrash2, FiStar, FiFilm, FiTv, FiSearch } from 'react-icons/fi';
+import { FiBookmark, FiTrash2, FiStar, FiFilm, FiTv, FiSearch, FiArrowLeft } from 'react-icons/fi';
 import { useMyList, type MyListItem, type MyListStatus } from '../../hooks/useMyList';
+import TopBar from '../../components/TopBar/TopBar';
 import './Library.css';
 
 type TypeFilter = 'all' | 'movie' | 'series' | 'anime';
@@ -72,6 +73,14 @@ export default function Library() {
 
   return (
     <div className="mylist-page" id="library-page">
+      {/* ── Top Navigation ── */}
+      <div className="mylist-topbar-nav">
+        <Link to="/finder" className="mylist-back-btn">
+          <FiArrowLeft /> Back to Finder
+        </Link>
+        <TopBar />
+      </div>
+
       {/* ── Header ── */}
       <div className="mylist-header">
         <div className="mylist-header-text">
@@ -143,8 +152,8 @@ export default function Library() {
           <h3>Your list is empty</h3>
           <p>Hit the <strong>+</strong> button on any movie card and select a column to save it here.</p>
           <div className="mylist-empty-actions">
-            <Link to="/search" className="btn btn-primary">
-              <FiSearch /> Find Titles
+            <Link to="/finder" className="btn btn-primary">
+              <FiSearch /> Explore Finder
             </Link>
             <Link to="/trending" className="btn btn-secondary">
               Trending Now

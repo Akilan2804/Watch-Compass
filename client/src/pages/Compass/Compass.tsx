@@ -17,6 +17,7 @@ import { finderAPI, titlesAPI, libraryAPI } from '../../services/api';
 import type { NormalizedTitle } from '../../types';
 import { LANGUAGES, STREAMING_PROVIDERS } from '../../types';
 import { useAuth } from '../../hooks/useAuth';
+import { useMyList } from '../../hooks/useMyList';
 import './Compass.css';
 
 interface VibeOption {
@@ -60,6 +61,7 @@ function shuffleArray<T>(array: T[]): T[] {
 
 export default function Compass() {
   const { user } = useAuth();
+  const { addToList } = useMyList();
 
   // Filters
   const [mediaType, setMediaType] = useState<'movie' | 'series' | 'anime'>('movie');
@@ -192,14 +194,15 @@ export default function Compass() {
     if (!currentRecommendation) return;
 
     try {
-      await libraryAPI.add({
+      addToList(currentRecommendation, 'watching');
+      libraryAPI.add({
         externalId: currentRecommendation.externalId,
         source: currentRecommendation.source,
         type: currentRecommendation.type,
         status: 'plan_to_watch',
         title: currentRecommendation.title,
         posterPath: currentRecommendation.posterPath,
-      });
+      }).catch(() => {});
       setIsInWatchlist(true);
       setWatchlistSuccessMsg('Added to your Watchlist! 🎯');
       setTimeout(() => setWatchlistSuccessMsg(''), 3500);

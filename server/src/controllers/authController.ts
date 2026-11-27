@@ -213,7 +213,11 @@ export const login = async (req: Request, res: Response): Promise<void> => {
 
 // ── Logout ───────────────────────────────────────────────
 export const logout = (_req: Request, res: Response): void => {
-  res.clearCookie('token');
+  res.clearCookie('token', {
+    httpOnly: true,
+    secure: config.nodeEnv === 'production',
+    sameSite: config.nodeEnv === 'production' ? 'none' : 'lax',
+  });
   res.json({ success: true, message: 'Logged out successfully.' });
 };
 

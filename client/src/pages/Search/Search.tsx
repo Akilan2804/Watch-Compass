@@ -9,9 +9,11 @@ import {
   FiPlay,
   FiInfo,
   FiExternalLink,
-  FiGlobe
+  FiGlobe,
+  FiCompass,
+  FiShuffle
 } from 'react-icons/fi';
-import { titlesAPI } from '../../services/api';
+import { titlesAPI, finderAPI, discoverAPI } from '../../services/api';
 import type { NormalizedTitle } from '../../types';
 import TitleCard, { TitleCardSkeleton } from '../../components/TitleCard/TitleCard';
 import TopBar from '../../components/TopBar/TopBar';
@@ -57,6 +59,25 @@ const LANGUAGE_LABELS: Record<string, string> = {
   zh: 'Chinese',
 };
 
+interface MoodChoice {
+  id: string;
+  label: string;
+  emoji: string;
+  tmdbGenres: string;
+  anilistGenre: string;
+}
+
+const NOTHING_TO_WATCH_MOODS: MoodChoice[] = [
+  { id: 'mind_bending',  label: 'Mind-Bending',      emoji: '🧠', tmdbGenres: '878,9648',     anilistGenre: 'Sci-Fi' },
+  { id: 'action_packed', label: 'Action-Packed',     emoji: '💥', tmdbGenres: '28,12',        anilistGenre: 'Action' },
+  { id: 'feel_good',     label: 'Feel-Good & Cozy',  emoji: '☀️', tmdbGenres: '35,10751',     anilistGenre: 'Comedy' },
+  { id: 'dark_thriller', label: 'Dark & Thrilling',  emoji: '🔪', tmdbGenres: '53,80,9648',   anilistGenre: 'Thriller' },
+  { id: 'heartwarming',  label: 'Heartwarming',      emoji: '❤️', tmdbGenres: '18,10749',     anilistGenre: 'Drama' },
+  { id: 'short_funny',   label: 'Quick & Funny',     emoji: '😂', tmdbGenres: '35',           anilistGenre: 'Comedy' },
+  { id: 'scary',         label: 'Late-Night Scary',  emoji: '👻', tmdbGenres: '27,9648',      anilistGenre: 'Horror' },
+  { id: 'epic_fantasy',  label: 'Epic Fantasy',      emoji: '🐉', tmdbGenres: '14,12',        anilistGenre: 'Fantasy' },
+];
+
 function toEditorialItem(title: NormalizedTitle): EditorialModalItem {
   const langKey = (title.language || 'en').toLowerCase();
   const langName = LANGUAGE_LABELS[langKey] || langKey.toUpperCase();
@@ -101,6 +122,15 @@ export default function Search() {
 
   // Selected movie for the editorial details modal (matching Premieres news)
   const [selectedMovie, setSelectedMovie] = useState<EditorialModalItem | null>(null);
+
+  // "Nothing to Watch?" instant finder state (active when search box is empty)
+  const [ntwCategory, setNtwCategory] = useState<'all' | 'movie' | 'series' | 'anime'>('all');
+  const [ntwMood, setNtwMood] = useState<string>('mind_bending');
+  const [ntwRuntime, setNtwRuntime] = useState<'' | 'short' | 'medium' | 'long'>('');
+  const [ntwResults, setNtwResults] = useState<NormalizedTitle[]>([]);
+  const [ntwSpotlight, setNtwSpotlight] = useState<NormalizedTitle | null>(null);
+  const [ntwLoading, setNtwLoading] = useState(false);
+  const [ntwHasSearched, setNtwHasSearched] = useState(false);
 
   const searchInputRef = useRef<HTMLInputElement>(null);
 
@@ -206,6 +236,56 @@ export default function Search() {
     }
   };
 
+  const runNothingToWatch = async (
+    moodId: string,
+    category: 'all' | 'movie' | 'series' | 'anime',
+    runtime: '' | 'short' | 'medium' | 'long',
+    surprise = false
+  ) => {
+    setNtwLoading(true);
+    setNtwHasSearched(true);
+    const page = surprise ? Math.floor(Math.random() * 3) + 1 : 1;
+    const moodObj = NOTHING_TO_WATCH_MOODS.find((m) => m.id === moodId) || NOTHING_TO_WATCH_MOODS[0];
+
+    try {
+      let items: NormalizedTitle[] = [];
+      if (category === 'all' && !runtime) {
+        const res = await discoverAPI.mood(moodId, page);
+        items = res.data?.results || [];
+      } else {
+        const res = await finderAPI.find({
+          type: category === 'all' ? 'movie' : category,
+          genre: category === 'anime' ? moodObj.anilistGenre : moodObj.tmdbGenres,
+          minRating: 7.0,
+          runtime: runtime || undefined,
+          sort: 'popularity',
+          page,
+        });
+        items = res.data?.results || [];
+      }
+
+      if (surprise && items.length > 0) {
+        const pick = items[Math.floor(Math.random() * Math.min(items.length, 10))];
+        setNtwSpotlight(pick);
+      } else {
+        setNtwSpotlight(null);
+      }
+      setNtwResults(items);
+    } catch (err) {
+      console.error('Nothing to Watch finder error:', err);
+      setNtwResults([]);
+      setNtwSpotlight(null);
+    } finally {
+      setNtwLoading(false);
+    }
+  };
+
+  const handleSurpriseMe = () => {
+    const randomMood = NOTHING_TO_WATCH_MOODS[Math.floor(Math.random() * NOTHING_TO_WATCH_MOODS.length)].id;
+    setNtwMood(randomMood);
+    runNothingToWatch(randomMood, ntwCategory, ntwRuntime, true);
+  };
+
   return (
     <div className="search-page-wrapper">
       {/* ── 1. Top Sub-Navigation Toolbar (Consistent across entire app) ── */}
@@ -238,7 +318,7 @@ export default function Search() {
             </button>
             <button
               className="subnav-link"
-              onClick={() => navigate('/finder')}
+              onClick={() => navigate('/library')}
             >
               MY LIST
             </button>
@@ -340,6 +420,168 @@ export default function Search() {
               </div>
             ) : null}
           </div>
+        )}
+
+        {/* ── "Nothing to Watch?" Instant Mood & Time Finder (when search is empty) ── */}
+        {!query.trim() && (
+          <section className="ntw-section fade-in" id="nothing-to-watch-finder">
+            <div className="ntw-card glass">
+              <div className="ntw-header">
+                <div className="ntw-badge">
+                  <FiCompass /> NOTHING TO WATCH?
+                </div>
+                <h1 className="ntw-title">
+                  Let Watch Compass pick your next obsession
+                </h1>
+                <p className="ntw-subtitle">
+                  Pick your vibe and how much time you have — we’ll surface top-rated hidden gems and crowd-pleasers instantly.
+                </p>
+              </div>
+
+              {/* Category & Runtime Row */}
+              <div className="ntw-controls-grid">
+                <div className="ntw-control-group">
+                  <span className="ntw-label">FORMAT</span>
+                  <div className="ntw-pills">
+                    {([
+                      { key: 'all', label: 'Everything' },
+                      { key: 'movie', label: 'Movies' },
+                      { key: 'series', label: 'TV Shows' },
+                      { key: 'anime', label: 'Anime' },
+                    ] as const).map((cat) => (
+                      <button
+                        key={cat.key}
+                        type="button"
+                        className={`ntw-pill ${ntwCategory === cat.key ? 'active' : ''}`}
+                        onClick={() => setNtwCategory(cat.key)}
+                      >
+                        {cat.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="ntw-control-group">
+                  <span className="ntw-label">TIME AVAILABLE</span>
+                  <div className="ntw-pills">
+                    {([
+                      { key: '', label: 'Any Length' },
+                      { key: 'short', label: 'Quick (< 90m)' },
+                      { key: 'medium', label: 'Standard (90–150m)' },
+                      { key: 'long', label: 'Epic (150m+)' },
+                    ] as const).map((rt) => (
+                      <button
+                        key={rt.key || 'any'}
+                        type="button"
+                        className={`ntw-pill ${ntwRuntime === rt.key ? 'active' : ''}`}
+                        onClick={() => setNtwRuntime(rt.key)}
+                      >
+                        {rt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              {/* Mood Selector */}
+              <div className="ntw-mood-block">
+                <span className="ntw-label">HOW ARE YOU FEELING?</span>
+                <div className="ntw-mood-grid">
+                  {NOTHING_TO_WATCH_MOODS.map((m) => (
+                    <button
+                      key={m.id}
+                      type="button"
+                      className={`ntw-mood-btn ${ntwMood === m.id ? 'active' : ''}`}
+                      onClick={() => setNtwMood(m.id)}
+                    >
+                      <span className="ntw-mood-emoji">{m.emoji}</span>
+                      <span>{m.label}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Action Buttons */}
+              <div className="ntw-actions">
+                <button
+                  type="button"
+                  className="ntw-btn-primary"
+                  onClick={() => runNothingToWatch(ntwMood, ntwCategory, ntwRuntime, false)}
+                  disabled={ntwLoading}
+                >
+                  <FiCompass /> {ntwLoading ? 'Finding Picks...' : 'Find Something to Watch'}
+                </button>
+                <button
+                  type="button"
+                  className="ntw-btn-surprise"
+                  onClick={handleSurpriseMe}
+                  disabled={ntwLoading}
+                >
+                  <FiShuffle /> Surprise Me!
+                </button>
+              </div>
+            </div>
+
+            {/* Surprise Spotlight Pick */}
+            {ntwSpotlight && !ntwLoading && (
+              <div className="ntw-spotlight glass fade-in">
+                <img
+                  src={ntwSpotlight.posterPath}
+                  alt={ntwSpotlight.title}
+                  className="ntw-spotlight-poster"
+                />
+                <div className="ntw-spotlight-info">
+                  <span className="ntw-spotlight-tag">🎯 TONIGHT’S SURPRISE PICK</span>
+                  <h2 className="ntw-spotlight-title">{ntwSpotlight.title}</h2>
+                  <div className="ntw-spotlight-meta">
+                    <span>★ {ntwSpotlight.rating?.toFixed(1)}</span>
+                    {ntwSpotlight.year && <span>{ntwSpotlight.year}</span>}
+                    <span>{ntwSpotlight.type.toUpperCase()}</span>
+                  </div>
+                  <p className="ntw-spotlight-overview">{ntwSpotlight.overview}</p>
+                  <button
+                    type="button"
+                    className="ntw-btn-primary"
+                    onClick={() => handleOpenModal(ntwSpotlight)}
+                  >
+                    <FiInfo /> View Details & Trailer
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* Results Grid */}
+            {ntwLoading ? (
+              <div className="titles-grid" style={{ marginTop: '1.5rem' }}>
+                {Array.from({ length: 8 }).map((_, i) => (
+                  <TitleCardSkeleton key={i} />
+                ))}
+              </div>
+            ) : ntwHasSearched && ntwResults.length > 0 ? (
+              <div className="search-results-section" style={{ marginTop: '1.75rem' }}>
+                <div className="search-results-header">
+                  <h2 className="search-results-title">
+                    Recommended For You ({ntwResults.length})
+                  </h2>
+                </div>
+                <div className="titles-grid">
+                  {ntwResults.map((title) => (
+                    <TitleCard
+                      key={`ntw-${title.source}-${title.id}`}
+                      title={title}
+                      onCardClick={handleOpenModal}
+                    />
+                  ))}
+                </div>
+              </div>
+            ) : ntwHasSearched ? (
+              <div className="search-no-results glass" style={{ marginTop: '1.5rem' }}>
+                <FiCompass size={32} style={{ color: '#888', marginBottom: 10, display: 'inline-block' }} />
+                <h3>No matches for that exact combo</h3>
+                <p>Try switching Format to “Everything” or Length to “Any Length” and roll again.</p>
+              </div>
+            ) : null}
+          </section>
         )}
       </div>
 

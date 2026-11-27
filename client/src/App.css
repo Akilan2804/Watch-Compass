@@ -1,0 +1,19 @@
+/* ── App Shell ─────────────────────────────────────── */
+.cinematic-app-shell {
+  min-height: 100vh;
+  display: flex;
+  background: #0B0B0B;
+  color: #F8F1E7;
+  position: relative;
+  overflow-x: hidden;
+}
+
+.cinematic-viewport {
+  margin-left: 0;
+  flex: 1;
+  min-height: 100vh;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+}

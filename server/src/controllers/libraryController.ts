@@ -1,0 +1,246 @@
+import { Response } from 'express';
+import LibraryEntry, { ILibraryEntry } from '../models/LibraryEntry';
+import { AuthRequest } from '../middleware/auth';
+import { supabase } from '../config/supabase';
+
+const mapSupabaseEntry = (row: any) => ({
+  _id: row.id,
+  id: row.id,
+  userId: row.user_id,
+  externalId: row.external_id,
+  source: row.source,
+  type: row.type,
+  status: row.status,
+  title: row.title,
+  posterPath: row.poster_path || '',
+  userRating: row.user_rating,
+  notes: row.notes || '',
+  watchedEpisodes: row.watched_episodes || [],
+  createdAt: row.created_at,
+  updatedAt: row.updated_at,
+});
+
+export const getLibrary = async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const { status, type } = req.query;
+    const userId = String((req.user as any).id || (req.user as any)._id);
+
+    if (supabase) {
+      let query = supabase
+        .from('library_entries')
+        .select('*')
+        .eq('user_id', userId)
+        .order('updated_at', { ascending: false });
+
+      if (status) query = query.eq('status', String(status));
+      if (type) query = query.eq('type', String(type));
+
+      const { data, error } = await query;
+      if (error) {
+        // If table hasn't been created in Supabase yet, return empty gracefully
+        if (error.message?.includes('schema cache')) {
+          res.json({ success: true, library: [], entries: [] });
+          return;
+        }
+        throw error;
+      }
+      const mapped = (data || []).map(mapSupabaseEntry);
+      res.json({ success: true, library: mapped, entries: mapped });
+      return;
+    }
+
+    const query: Record<string, unknown> = { userId };
+    if (status) query.status = status;
+    if (type) query.type = type;
+
+    const entries = await LibraryEntry.find(query).sort({ updatedAt: -1 });
+    res.json({ success: true, library: entries, entries });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ success: false, message: 'Failed to fetch library.' });
+  }
+};
+
+export const addToLibrary = async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const { externalId, source, type, status, title, posterPath } = req.body;
+    const userId = String((req.user as any).id || (req.user as any)._id);
+
+    if (!externalId || !source || !type || !status || !title) {
+      res.status(400).json({ success: false, message: 'Missing required fields.' });
+      return;
+    }
+
+    if (supabase) {
+      const { data, error } = await supabase
+        .from('library_entries')
+        .upsert(
+          {
+            user_id: userId,
+            external_id: String(externalId),
+            source,
+            type,
+            status,
+            title,
+            poster_path: posterPath || '',
+            updated_at: new Date().toISOString(),
+          },
+          { onConflict: 'user_id,external_id,source' }
+        )
+        .select()
+        .single();
+
+      if (error) throw error;
+      res.json({ success: true, message: 'Added to library.', entry: mapSupabaseEntry(data) });
+      return;
+    }
+
+    const entry = await LibraryEntry.findOneAndUpdate(
+      { userId, externalId, source },
+      { userId, externalId, source, type, status, title, posterPath: posterPath || '' },
+      { upsert: true, new: true, setDefaultsOnInsert: true }
+    );
+
+    res.json({ success: true, message: 'Added to library.', entry });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ success: false, message: 'Failed to add to library.' });
+  }
+};
+
+export const updateLibraryEntry = async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const { id } = req.params;
+    const userId = String((req.user as any).id || (req.user as any)._id);
+    const updates = req.body as Partial<ILibraryEntry> & { notes?: string };
+
+    if (supabase) {
+      const payload: Record<string, unknown> = { updated_at: new Date().toISOString() };
+      if (updates.status !== undefined) payload.status = updates.status;
+      if (updates.userRating !== undefined) payload.user_rating = updates.userRating;
+      if (updates.notes !== undefined) payload.notes = updates.notes;
+      if (updates.watchedEpisodes !== undefined) payload.watched_episodes = updates.watchedEpisodes;
+
+      const { data, error } = await supabase
+        .from('library_entries')
+        .update(payload)
+        .eq('id', id)
+        .eq('user_id', userId)
+        .select()
+        .single();
+
+      if (error || !data) {
+        res.status(404).json({ success: false, message: 'Library entry not found.' });
+        return;
+      }
+      res.json({ success: true, entry: mapSupabaseEntry(data) });
+      return;
+    }
+
+    const entry = await LibraryEntry.findOneAndUpdate(
+      { _id: id, userId },
+      updates,
+      { new: true }
+    );
+
+    if (!entry) {
+      res.status(404).json({ success: false, message: 'Library entry not found.' });
+      return;
+    }
+
+    res.json({ success: true, entry });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ success: false, message: 'Failed to update library entry.' });
+  }
+};
+
+export const removeFromLibrary = async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const { id } = req.params;
+    const userId = String((req.user as any).id || (req.user as any)._id);
+
+    if (supabase) {
+      const { data, error } = await supabase
+        .from('library_entries')
+        .delete()
+        .eq('id', id)
+        .eq('user_id', userId)
+        .select()
+        .single();
+
+      if (error || !data) {
+        res.status(404).json({ success: false, message: 'Library entry not found.' });
+        return;
+      }
+      res.json({ success: true, message: 'Removed from library.' });
+      return;
+    }
+
+    const deleted = await LibraryEntry.findOneAndDelete({ _id: id, userId });
+    if (!deleted) {
+      res.status(404).json({ success: false, message: 'Library entry not found.' });
+      return;
+    }
+
+    res.json({ success: true, message: 'Removed from library.' });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ success: false, message: 'Failed to remove from library.' });
+  }
+};
+
+export const markEpisodeWatched = async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const { id } = req.params;
+    const userId = String((req.user as any).id || (req.user as any)._id);
+    const { episodeNumber } = req.body;
+
+    if (supabase) {
+      const { data: existing, error: fetchErr } = await supabase
+        .from('library_entries')
+        .select('*')
+        .eq('id', id)
+        .eq('user_id', userId)
+        .single();
+
+      if (fetchErr || !existing) {
+        res.status(404).json({ success: false, message: 'Library entry not found.' });
+        return;
+      }
+
+      const episodes: number[] = existing.watched_episodes || [];
+      if (!episodes.includes(episodeNumber)) {
+        episodes.push(episodeNumber);
+      }
+
+      const { data: updated, error: updateErr } = await supabase
+        .from('library_entries')
+        .update({ watched_episodes: episodes, updated_at: new Date().toISOString() })
+        .eq('id', id)
+        .eq('user_id', userId)
+        .select()
+        .single();
+
+      if (updateErr) throw updateErr;
+      res.json({ success: true, entry: mapSupabaseEntry(updated) });
+      return;
+    }
+
+    const entry = await LibraryEntry.findOne({ _id: id, userId });
+    if (!entry) {
+      res.status(404).json({ success: false, message: 'Library entry not found.' });
+      return;
+    }
+
+    if (!entry.watchedEpisodes.includes(episodeNumber)) {
+      entry.watchedEpisodes.push(episodeNumber);
+      await entry.save();
+    }
+
+    res.json({ success: true, entry });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ success: false, message: 'Failed to mark episode.' });
+  }
+};

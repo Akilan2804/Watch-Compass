@@ -144,13 +144,9 @@ export default function Search() {
 
     const loadUniverse = async () => {
       try {
-        // Wave 1: fast initial batch (pages 1-6 -> ~120 unique movies)
-        const wave1 = await Promise.all(
-          [1, 2, 3, 4, 5, 6].map((p) =>
-            finderAPI.find({ type: 'movie', minRating: 6.4, sort: 'popularity', page: p })
-          )
-        );
-        const firstBatch = dedupe(wave1.flatMap((r) => r.data?.results || []));
+        // Batch 1: fast ~500 unique movies from /api/finder/universe?batch=1
+        const res1 = await finderAPI.universe(1);
+        const firstBatch = dedupe(res1.data?.results || []);
 
         if (!cancelled) {
           setNtwResults(firstBatch);
@@ -160,16 +156,9 @@ export default function Search() {
           setNtwLoading(false);
         }
 
-        // Wave 2: expand to 320+ unique movies in the background (more pages + top rated)
-        const wave2 = await Promise.all([
-          ...[7, 8, 9, 10, 11, 12, 13, 14].map((p) =>
-            finderAPI.find({ type: 'movie', minRating: 6.2, sort: 'popularity', page: p })
-          ),
-          ...[1, 2, 3, 4].map((p) =>
-            finderAPI.find({ type: 'movie', minRating: 7.2, sort: 'rating', page: p })
-          ),
-        ]);
-        const combined = dedupe([...firstBatch, ...wave2.flatMap((r) => r.data?.results || [])]);
+        // Batch 2: expand to ~1,800–2,000+ unique movies in background
+        const res2 = await finderAPI.universe(2);
+        const combined = dedupe([...firstBatch, ...(res2.data?.results || [])]);
 
         if (!cancelled && combined.length > firstBatch.length) {
           setNtwResults(combined);

@@ -61,6 +61,8 @@ export interface FinderParams {
 export const finderAPI = {
   find: (params: FinderParams) =>
     api.get('/finder', { params }),
+  universe: (batch: 1 | 2 = 1) =>
+    api.get('/finder/universe', { params: { batch } }),
 };
 
 // ──────────────────────────────────────────────────────────

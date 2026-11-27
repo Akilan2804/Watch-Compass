@@ -1,7 +1,10 @@
 import { Request, Response } from 'express';
+import NodeCache from 'node-cache';
 import { discoverTMDB } from '../services/tmdbService';
 import { discoverAnilist } from '../services/anilistService';
 import { normalizeTMDBSearchResult, normalizeAnilist } from '../services/normalizeService';
+
+const universeCache = new NodeCache({ stdTTL: 86400 });
 
 // Mood → filter map
 const MOOD_FILTERS: Record<string, { genres: string[]; tmdbGenreIds: string; anilistGenres: string[]; minRating: number; maxRuntime?: number }> = {
@@ -270,5 +273,75 @@ export const moodDiscover = async (req: Request, res: Response): Promise<void> =
   } catch (err) {
     console.error(err);
     res.status(500).json({ success: false, message: 'Mood discovery failed.' });
+  }
+};
+
+// ──────────────────────────────────────────────────────────
+// GET /api/finder/universe?batch=1|2
+// Returns hundreds/thousands of unique movies for the dense fisheye mosaic
+// ──────────────────────────────────────────────────────────
+export const getUniverse = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const batch = req.query.batch === '2' ? '2' : '1';
+    const cacheKey = `universe_batch_${batch}`;
+    const cached = universeCache.get<any[]>(cacheKey);
+    if (cached) {
+      res.json({ success: true, batch, total: cached.length, results: cached });
+      return;
+    }
+
+    const tasks: Promise<any>[] = [];
+
+    if (batch === '1') {
+      // Fast batch 1: 25 pages of popular movies (~500 unique movies)
+      for (let p = 1; p <= 25; p++) {
+        tasks.push(
+          discoverTMDB({ mediaType: 'movie', minRating: 5.8, sortBy: 'popularity.desc', page: p })
+        );
+      }
+    } else {
+      // Deep batch 2: 75 more pages across popularity, vote_count, top rated, and revenue (~1,500+ more unique movies)
+      for (let p = 26; p <= 55; p++) {
+        tasks.push(
+          discoverTMDB({ mediaType: 'movie', minRating: 5.5, sortBy: 'popularity.desc', page: p })
+        );
+      }
+      for (let p = 1; p <= 25; p++) {
+        tasks.push(
+          discoverTMDB({ mediaType: 'movie', minRating: 6.2, sortBy: 'vote_count.desc', page: p })
+        );
+      }
+      for (let p = 1; p <= 20; p++) {
+        tasks.push(
+          discoverTMDB({ mediaType: 'movie', minRating: 7.0, sortBy: 'vote_average.desc', page: p })
+        );
+      }
+    }
+
+    const settled = await Promise.allSettled(tasks);
+    const seen = new Set<string>();
+    const results: any[] = [];
+
+    for (const s of settled) {
+      if (s.status !== 'fulfilled') continue;
+      const rawList = s.value?.results || [];
+      for (const raw of rawList) {
+        const norm = normalizeTMDBSearchResult({ ...raw, media_type: 'movie' });
+        if (!norm || !norm.posterPath) continue;
+        const key = String(norm.externalId);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        results.push(norm);
+      }
+    }
+
+    if (results.length > 0) {
+      universeCache.set(cacheKey, results);
+    }
+
+    res.json({ success: true, batch, total: results.length, results });
+  } catch (err) {
+    console.error('Universe fetch error:', err);
+    res.status(500).json({ success: false, message: 'Failed to load movie universe.' });
   }
 };

@@ -1,8 +1,9 @@
 import { Router } from 'express';
-import { preferenceFinder } from '../controllers/finderController';
+import { preferenceFinder, getUniverse } from '../controllers/finderController';
 
 const router = Router();
 
 router.get('/', preferenceFinder);
+router.get('/universe', getUniverse);
 
 export default router;

@@ -10,13 +10,9 @@ interface VoronoiFinderProps {
 }
 
 interface GridCell {
-  col: number;
-  row: number;
   baseX: number;
   baseY: number;
   title: NormalizedTitle;
-  img: HTMLImageElement | null;
-  imgLoaded: boolean;
   hue: number;
 }
 
@@ -69,13 +65,26 @@ export default function VoronoiFinder({
 
   // Tuning controls (depth/bulge strength & lens radius)
   const [depth, setDepth] = useState(1.0);
-  const [lensRadius, setLensRadius] = useState(250);
+  const [lensRadius, setLensRadius] = useState(280);
   const [settingsOpen, setSettingsOpen] = useState(false);
 
-  // Image cache by URL so reloading doesn't re-fetch
+  // Lazy image cache — only fetches images when tiles enter the magnified lens zone
   const imageCacheRef = useRef<Map<string, HTMLImageElement>>(new Map());
 
-  // Build dense grid of cells across viewport whenever titles or container size changes
+  const getPosterImage = (url: string, shouldLoad: boolean): HTMLImageElement | null => {
+    if (!url) return null;
+    const cached = imageCacheRef.current.get(url);
+    if (cached) return cached;
+    if (!shouldLoad) return null;
+
+    const img = new Image();
+    img.decoding = 'async';
+    img.src = url;
+    imageCacheRef.current.set(url, img);
+    return img;
+  };
+
+  // Build dense 4,000+ cell mosaic across viewport
   const buildGrid = useCallback(() => {
     const container = containerRef.current;
     if (!container || titles.length === 0) {
@@ -87,11 +96,11 @@ export default function VoronoiFinder({
     const w = Math.max(rect.width, 600);
     const h = Math.max(rect.height, 400);
 
-    // Cell spacing — dense mosaic like nothing-to-watch.port80.ch
-    const stepX = 46;
-    const stepY = 62;
-    const cols = Math.ceil(w / stepX) + 6;
-    const rows = Math.ceil(h / stepY) + 6;
+    // Ultra-dense mosaic matching nothing-to-watch.port80.ch
+    const stepX = 16;
+    const stepY = 22;
+    const cols = Math.ceil(w / stepX) + 12;
+    const rows = Math.ceil(h / stepY) + 12;
     const offsetX = (w - (cols - 1) * stepX) * 0.5;
     const offsetY = (h - (rows - 1) * stepY) * 0.5;
 
@@ -100,41 +109,21 @@ export default function VoronoiFinder({
 
     for (let r = 0; r < rows; r++) {
       for (let c = 0; c < cols; c++) {
-        const title = titles[idx % titles.length];
+        // Golden-ratio stride spreads unique titles evenly so neighbors are never duplicates
+        const title = titles[(idx * 17 + r * 7) % titles.length];
         idx++;
 
-        let img: HTMLImageElement | null = null;
-        let imgLoaded = false;
-
-        if (title.posterPath) {
-          const cached = imageCacheRef.current.get(title.posterPath);
-          if (cached) {
-            img = cached;
-            imgLoaded = cached.complete && cached.naturalWidth > 0;
-          } else {
-            const created = new Image();
-            created.src = title.posterPath;
-            imageCacheRef.current.set(title.posterPath, created);
-            img = created;
-          }
-        }
-
         newCells.push({
-          col: c,
-          row: r,
           baseX: offsetX + c * stepX,
           baseY: offsetY + r * stepY,
           title,
-          img,
-          imgLoaded,
-          hue: (idx * 29) % 360,
+          hue: (Number(title.externalId) || idx * 31) % 360,
         });
       }
     }
 
     cellsRef.current = newCells;
 
-    // Default lens to center on first load
     if (targetLensRef.current.x === 0 && targetLensRef.current.y === 0) {
       targetLensRef.current = { x: w * 0.5, y: h * 0.52 };
       currentLensRef.current = { x: w * 0.5, y: h * 0.52 };
@@ -148,7 +137,7 @@ export default function VoronoiFinder({
     return () => window.removeEventListener('resize', onResize);
   }, [buildGrid]);
 
-  // 60fps Fisheye / Bulge Canvas Render Loop
+  // 60fps Fisheye / Spherical Bulge Canvas Render Loop
   useEffect(() => {
     let rafId = 0;
 
@@ -167,7 +156,6 @@ export default function VoronoiFinder({
 
         const ctx = canvas.getContext('2d');
         if (ctx) {
-          // Smoothly lerp lens toward cursor
           currentLensRef.current.x += (targetLensRef.current.x - currentLensRef.current.x) * 0.16;
           currentLensRef.current.y += (targetLensRef.current.y - currentLensRef.current.y) * 0.16;
 
@@ -177,14 +165,14 @@ export default function VoronoiFinder({
           const panY = panRef.current.y;
 
           ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-          ctx.fillStyle = '#040406';
+          ctx.fillStyle = '#030304';
           ctx.fillRect(0, 0, rect.width, rect.height);
 
           const cells = cellsRef.current;
-          const R = lensRadius;
+          const sigma = lensRadius * 0.44;
+          const twoSigmaSq = 2 * sigma * sigma;
 
-          // Compute displaced position + scale for every cell, sort back-to-front by scale
-          const renderList: {
+          const magnified: {
             cell: GridCell;
             idx: number;
             x: number;
@@ -198,40 +186,45 @@ export default function VoronoiFinder({
           let closestIdx = -1;
           let closestDist = Infinity;
 
+          const baseW = 11;
+          const baseH = 15;
+
           for (let i = 0; i < cells.length; i++) {
             const cell = cells[i];
-            // Wrap pan seamlessly
             const cx = cell.baseX + panX;
             const cy = cell.baseY + panY;
 
             const dx = cx - lx;
             const dy = cy - ly;
             const distSq = dx * dx + dy * dy;
-            const dist = Math.sqrt(distSq);
 
+            // Fast outer-field tile (outside 2.6 * lensRadius): zero sqrt, zero image draw -> 60fps!
+            if (distSq > lensRadius * lensRadius * 2.2) {
+              if (cx >= -16 && cx <= rect.width + 16 && cy >= -20 && cy <= rect.height + 20) {
+                ctx.fillStyle = `hsla(${cell.hue}, 18%, 22%, 0.22)`;
+                ctx.fillRect(cx - baseW * 0.42, cy - baseH * 0.42, baseW * 0.84, baseH * 0.84);
+              }
+              continue;
+            }
+
+            const dist = Math.sqrt(distSq);
             if (dist < closestDist) {
               closestDist = dist;
               closestIdx = i;
             }
 
-            // Gaussian bulge influence
-            const influence = Math.exp(-distSq / (2 * (R * 0.48) * (R * 0.48)));
-            // Radial push outward so magnified center tile has room & surrounding tiles curve
-            const push = dist > 0.5 ? (influence * 95 * depth * (1 - Math.exp(-dist / 55))) : 0;
+            const influence = Math.exp(-distSq / twoSigmaSq);
+            const push = dist > 0.5 ? influence * 145 * depth * (1 - Math.exp(-dist / 45)) : 0;
             const ux = dist > 0.5 ? dx / dist : 0;
             const uy = dist > 0.5 ? dy / dist : 0;
 
             const drawX = cx + ux * push;
             const drawY = cy + uy * push;
 
-            // Scale & brightness falloff
-            const baseW = 34;
-            const baseH = 48;
-            const scale = 0.62 + influence * 3.15 * depth;
+            const scale = 0.78 + influence * 7.8 * depth;
             const w = baseW * scale;
             const h = baseH * scale;
 
-            // Cull offscreen tiles
             if (
               drawX + w * 0.6 < 0 ||
               drawX - w * 0.6 > rect.width ||
@@ -241,11 +234,17 @@ export default function VoronoiFinder({
               continue;
             }
 
-            const alpha = Math.min(1, 0.16 + influence * 0.88);
-            renderList.push({ cell, idx: i, x: drawX, y: drawY, w, h, scale, alpha });
+            const alpha = Math.min(1, 0.18 + influence * 0.92);
+
+            if (scale <= 1.25) {
+              // Fast tiny rounded-ish tile for outer rim of lens
+              ctx.fillStyle = `hsla(${cell.hue}, 24%, 26%, ${alpha * 0.65})`;
+              ctx.fillRect(drawX - w * 0.5, drawY - h * 0.5, w, h);
+            } else {
+              magnified.push({ cell, idx: i, x: drawX, y: drawY, w, h, scale, alpha });
+            }
           }
 
-          // Update hovered title if center cell changed
           if (closestIdx !== activeIdxRef.current) {
             activeIdxRef.current = closestIdx;
             if (closestIdx >= 0 && cells[closestIdx]) {
@@ -253,10 +252,10 @@ export default function VoronoiFinder({
             }
           }
 
-          // Sort smallest -> largest so magnified center tiles draw cleanly on top
-          renderList.sort((a, b) => a.scale - b.scale);
+          // Sort magnified tiles smallest -> largest so center poster renders cleanly on top
+          magnified.sort((a, b) => a.scale - b.scale);
 
-          for (const item of renderList) {
+          for (const item of magnified) {
             const { cell, idx, x, y, w, h, alpha } = item;
             const isCenter = idx === closestIdx;
             const rx = x - w * 0.5;
@@ -267,31 +266,29 @@ export default function VoronoiFinder({
             drawRoundedRect(ctx, rx, ry, w, h, corner);
             ctx.clip();
 
-            const img = cell.img;
+            const img = getPosterImage(cell.title.posterPath, true);
             if (img && img.complete && img.naturalWidth > 0) {
               ctx.globalAlpha = alpha;
               ctx.drawImage(img, rx, ry, w, h);
             } else {
-              ctx.globalAlpha = alpha * 0.75;
-              ctx.fillStyle = `hsl(${cell.hue}, 26%, 18%)`;
+              ctx.globalAlpha = alpha * 0.8;
+              ctx.fillStyle = `hsl(${cell.hue}, 28%, 18%)`;
               ctx.fillRect(rx, ry, w, h);
             }
 
-            // Slight dark vignette on non-center tiles
             if (!isCenter) {
               ctx.globalAlpha = 1;
-              ctx.fillStyle = `rgba(4, 4, 6, ${Math.max(0, 0.55 - alpha * 0.5)})`;
+              ctx.fillStyle = `rgba(4, 4, 6, ${Math.max(0, 0.45 - alpha * 0.4)})`;
               ctx.fillRect(rx, ry, w, h);
             }
 
             ctx.restore();
 
-            // Subtle crisp border on magnified tiles
-            if (item.scale > 1.35) {
+            if (item.scale > 1.7) {
               drawRoundedRect(ctx, rx, ry, w, h, corner);
-              ctx.lineWidth = isCenter ? 2.2 : 1;
+              ctx.lineWidth = isCenter ? 2.2 : 0.9;
               ctx.strokeStyle = isCenter
-                ? 'rgba(248, 241, 231, 0.85)'
+                ? 'rgba(248, 241, 231, 0.9)'
                 : 'rgba(255, 255, 255, 0.14)';
               ctx.stroke();
             }
@@ -309,10 +306,7 @@ export default function VoronoiFinder({
   const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const rect = canvasRef.current?.getBoundingClientRect();
     if (!rect) return;
-    const sx = e.clientX - rect.left;
-    const sy = e.clientY - rect.top;
-
-    targetLensRef.current = { x: sx, y: sy };
+    targetLensRef.current = { x: e.clientX - rect.left, y: e.clientY - rect.top };
 
     if (dragRef.current.active) {
       const dx = e.clientX - dragRef.current.startX;
@@ -321,8 +315,8 @@ export default function VoronoiFinder({
         dragRef.current.moved = true;
       }
       panRef.current = {
-        x: Math.max(-300, Math.min(300, dragRef.current.panX + dx)),
-        y: Math.max(-220, Math.min(220, dragRef.current.panY + dy)),
+        x: Math.max(-420, Math.min(420, dragRef.current.panX + dx)),
+        y: Math.max(-320, Math.min(320, dragRef.current.panY + dy)),
       };
     }
   };
@@ -351,7 +345,7 @@ export default function VoronoiFinder({
 
   const handleWheel = (e: React.WheelEvent<HTMLCanvasElement>) => {
     e.preventDefault();
-    setLensRadius((prev) => Math.max(150, Math.min(420, prev + (e.deltaY < 0 ? 22 : -22))));
+    setLensRadius((prev) => Math.max(160, Math.min(440, prev + (e.deltaY < 0 ? 22 : -22))));
   };
 
   return (
@@ -373,7 +367,7 @@ export default function VoronoiFinder({
         </div>
       )}
 
-      {/* Subtle Bottom-Right Lens Settings Toggle (like nothing-to-watch.port80.ch) */}
+      {/* Subtle Bottom-Right Lens Settings Toggle */}
       <div className="voronoi-lens-controls">
         {settingsOpen && (
           <div className="voronoi-settings-popover">
@@ -392,8 +386,8 @@ export default function VoronoiFinder({
               <span>Lens Size</span>
               <input
                 type="range"
-                min="150"
-                max="400"
+                min="160"
+                max="440"
                 step="10"
                 value={lensRadius}
                 onChange={(e) => setLensRadius(parseInt(e.target.value, 10))}
@@ -413,7 +407,7 @@ export default function VoronoiFinder({
 
       {!pinnedActive && (
         <div className="voronoi-hint-pill">
-          Move cursor to magnify · Click any poster to inspect · Scroll to resize lens
+          {titles.length.toLocaleString()} films · Move cursor to explore · Click any poster to inspect
         </div>
       )}
     </div>

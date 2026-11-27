@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { useSearchParams, Link, useNavigate } from 'react-router-dom';
 import {
   FiSearch,
@@ -11,13 +11,17 @@ import {
   FiExternalLink,
   FiGlobe,
   FiShuffle,
-  FiGrid
+  FiGrid,
+  FiPlus,
+  FiCheck,
+  FiHeart
 } from 'react-icons/fi';
 import { titlesAPI, finderAPI, discoverAPI } from '../../services/api';
 import type { NormalizedTitle } from '../../types';
 import TitleCard, { TitleCardSkeleton } from '../../components/TitleCard/TitleCard';
 import VoronoiFinder from '../../components/VoronoiFinder/VoronoiFinder';
 import TopBar from '../../components/TopBar/TopBar';
+import { useMyList } from '../../hooks/useMyList';
 import './Search.css';
 
 interface EditorialModalItem {
@@ -124,7 +128,7 @@ export default function Search() {
   // Selected movie for the editorial details modal (matching Premieres news)
   const [selectedMovie, setSelectedMovie] = useState<EditorialModalItem | null>(null);
 
-  // "Nothing to Watch?" Voronoi universe state
+  // "Nothing to Watch?" Voronoi / Fisheye universe state
   const [viewMode, setViewMode] = useState<'voronoi' | 'grid'>('voronoi');
   const [ntwCategory, setNtwCategory] = useState<'all' | 'movie' | 'series' | 'anime'>('all');
   const [ntwMood, setNtwMood] = useState<string>('all');
@@ -132,9 +136,23 @@ export default function Search() {
   const [ntwLoading, setNtwLoading] = useState(false);
   const [universeSeed, setUniverseSeed] = useState(1);
 
+  // Live lens hover & top-left floating inspector card (nothing-to-watch.port80.ch style)
+  const [hoveredLensTitle, setHoveredLensTitle] = useState<NormalizedTitle | null>(null);
+  const [inspectorOpen, setInspectorOpen] = useState(false);
+  const { isInList, getStatus, addToList, removeFromList } = useMyList();
+
   const searchInputRef = useRef<HTMLInputElement>(null);
 
-  // Load 40 titles for the interactive Voronoi universe whenever category, mood, or shuffle seed changes
+  const handleHoverTitle = useCallback((t: NormalizedTitle | null) => {
+    setHoveredLensTitle(t);
+  }, []);
+
+  const handleLensSelect = useCallback((t: NormalizedTitle) => {
+    setHoveredLensTitle(t);
+    setInspectorOpen(true);
+  }, []);
+
+  // Load ~80 titles for the dense fisheye poster mosaic
   useEffect(() => {
     if (query.trim()) return;
     let cancelled = false;
@@ -142,55 +160,51 @@ export default function Search() {
 
     const loadUniverse = async () => {
       try {
+        const pages = [universeSeed, universeSeed + 1, universeSeed + 2, universeSeed + 3];
         let items: NormalizedTitle[] = [];
+
         if (ntwMood !== 'all') {
           const moodObj = NOTHING_TO_WATCH_MOODS.find((m) => m.id === ntwMood) || NOTHING_TO_WATCH_MOODS[0];
-          if (ntwCategory === 'all') {
-            const [r1, r2] = await Promise.all([
-              discoverAPI.mood(ntwMood, universeSeed),
-              discoverAPI.mood(ntwMood, universeSeed + 1),
-            ]);
-            items = [...(r1.data?.results || []), ...(r2.data?.results || [])];
-          } else {
-            const [r1, r2] = await Promise.all([
-              finderAPI.find({
-                type: ntwCategory,
-                genre: ntwCategory === 'anime' ? moodObj.anilistGenre : moodObj.tmdbGenres,
-                minRating: 6.8,
-                sort: 'popularity',
-                page: universeSeed,
-              }),
-              finderAPI.find({
-                type: ntwCategory,
-                genre: ntwCategory === 'anime' ? moodObj.anilistGenre : moodObj.tmdbGenres,
-                minRating: 6.8,
-                sort: 'popularity',
-                page: universeSeed + 1,
-              }),
-            ]);
-            items = [...(r1.data?.results || []), ...(r2.data?.results || [])];
-          }
+          const responses = await Promise.all(
+            pages.map((p) =>
+              ntwCategory === 'all'
+                ? discoverAPI.mood(ntwMood, p)
+                : finderAPI.find({
+                    type: ntwCategory,
+                    genre: ntwCategory === 'anime' ? moodObj.anilistGenre : moodObj.tmdbGenres,
+                    minRating: 6.5,
+                    sort: 'popularity',
+                    page: p,
+                  })
+            )
+          );
+          items = responses.flatMap((r) => r.data?.results || []);
         } else {
           const targetType = ntwCategory === 'all' ? 'movie' : ntwCategory;
-          const [r1, r2] = await Promise.all([
-            finderAPI.find({ type: targetType, minRating: 7.0, sort: 'popularity', page: universeSeed }),
-            finderAPI.find({ type: targetType, minRating: 7.0, sort: 'popularity', page: universeSeed + 1 }),
-          ]);
-          items = [...(r1.data?.results || []), ...(r2.data?.results || [])];
+          const responses = await Promise.all(
+            pages.map((p) =>
+              finderAPI.find({ type: targetType, minRating: 6.8, sort: 'popularity', page: p })
+            )
+          );
+          items = responses.flatMap((r) => r.data?.results || []);
         }
 
-        // Deduplicate by externalId and cap at 42 cells for crisp Voronoi density
         const seen = new Set<string>();
         const unique = items.filter((t) => {
           const k = `${t.source}-${t.externalId}`;
           if (seen.has(k)) return false;
           seen.add(k);
           return true;
-        }).slice(0, 42);
+        });
 
-        if (!cancelled) setNtwResults(unique);
+        if (!cancelled) {
+          setNtwResults(unique);
+          if (unique.length > 0) {
+            setHoveredLensTitle(unique[0]);
+          }
+        }
       } catch (err) {
-        console.error('Voronoi universe load error:', err);
+        console.error('Fisheye universe load error:', err);
       } finally {
         if (!cancelled) setNtwLoading(false);
       }
@@ -463,13 +477,136 @@ export default function Search() {
           )}
         </div>
 
-        {/* Interactive Voronoi Canvas OR Grid View */}
+        {/* Interactive Fisheye Mosaic OR Grid View */}
         {viewMode === 'voronoi' ? (
-          <VoronoiFinder
-            titles={activeTitles}
-            loading={activeLoading}
-            onSelectTitle={handleOpenModal}
-          />
+          <>
+            <VoronoiFinder
+              titles={activeTitles}
+              loading={activeLoading}
+              pinnedActive={inspectorOpen}
+              onHoverTitle={handleHoverTitle}
+              onSelectTitle={handleLensSelect}
+            />
+
+            {/* Top-Center Hover Title HUD (shown when inspector card is closed) */}
+            {hoveredLensTitle && !inspectorOpen && !activeLoading && (
+              <div className="ntw-center-hud fade-in">
+                <h2 className="ntw-hud-title">
+                  {hoveredLensTitle.title}{' '}
+                  {hoveredLensTitle.year && <span className="ntw-hud-year">({hoveredLensTitle.year})</span>}
+                </h2>
+                <div className="ntw-hud-genres">
+                  {hoveredLensTitle.genres?.slice(0, 4).map((g) => (
+                    <span key={g} className="ntw-genre-pill">{g}</span>
+                  ))}
+                  {hoveredLensTitle.rating > 0 && (
+                    <span className="ntw-score-ring" title="Audience Score">
+                      <svg viewBox="0 0 36 36" className="ntw-ring-svg">
+                        <path
+                          className="ntw-ring-bg"
+                          d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
+                        />
+                        <path
+                          className="ntw-ring-fg"
+                          strokeDasharray={`${Math.round(hoveredLensTitle.rating * 10)}, 100`}
+                          d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
+                        />
+                      </svg>
+                      <span>{Math.round(hoveredLensTitle.rating * 10)}<small>%</small></span>
+                    </span>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* Top-Left Floating Backdrop Inspector Card (appears on click, live-updates on hover like nothing-to-watch.port80.ch) */}
+            {inspectorOpen && hoveredLensTitle && (
+              <div className="ntw-inspector-card fade-in" id="ntw-inspector-card">
+                {(hoveredLensTitle.backdropPath || hoveredLensTitle.posterPath) && (
+                  <img
+                    src={hoveredLensTitle.backdropPath || hoveredLensTitle.posterPath}
+                    alt={hoveredLensTitle.title}
+                    className="ntw-inspector-bg"
+                  />
+                )}
+                <div className="ntw-inspector-scrim" />
+
+                <div className="ntw-inspector-content">
+                  <div className="ntw-inspector-head">
+                    <div>
+                      <h2 className="ntw-inspector-title">
+                        {hoveredLensTitle.title}{' '}
+                        {hoveredLensTitle.year && <span>({hoveredLensTitle.year})</span>}
+                      </h2>
+                      <div className="ntw-inspector-genres">
+                        {hoveredLensTitle.genres?.slice(0, 4).map((g) => (
+                          <span key={g} className="ntw-genre-pill">{g}</span>
+                        ))}
+                      </div>
+                    </div>
+
+                    {hoveredLensTitle.rating > 0 && (
+                      <div className="ntw-score-ring lg">
+                        <svg viewBox="0 0 36 36" className="ntw-ring-svg">
+                          <path
+                            className="ntw-ring-bg"
+                            d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
+                          />
+                          <path
+                            className="ntw-ring-fg"
+                            strokeDasharray={`${Math.round(hoveredLensTitle.rating * 10)}, 100`}
+                            d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
+                          />
+                        </svg>
+                        <span>{Math.round(hoveredLensTitle.rating * 10)}<small>%</small></span>
+                      </div>
+                    )}
+                  </div>
+
+                  <p className="ntw-inspector-overview">
+                    {hoveredLensTitle.overview || 'Discover this title on Watch Compass.'}
+                  </p>
+
+                  <div className="ntw-inspector-actions">
+                    <button
+                      type="button"
+                      className="ntw-insp-btn"
+                      onClick={() => handleOpenModal(hoveredLensTitle)}
+                    >
+                      <FiInfo size={13} /> Details & Trailer
+                    </button>
+                    <button
+                      type="button"
+                      className={`ntw-insp-btn icon ${isInList(hoveredLensTitle.externalId) ? 'active' : ''}`}
+                      onClick={() =>
+                        isInList(hoveredLensTitle.externalId)
+                          ? removeFromList(hoveredLensTitle.externalId)
+                          : addToList(hoveredLensTitle, 'watching')
+                      }
+                      title={isInList(hoveredLensTitle.externalId) ? 'In My List' : 'Add to Watching'}
+                    >
+                      {isInList(hoveredLensTitle.externalId) ? <FiCheck size={14} /> : <FiPlus size={14} />}
+                    </button>
+                    <button
+                      type="button"
+                      className={`ntw-insp-btn icon ${getStatus(hoveredLensTitle.externalId) === 'favourite' ? 'fav' : ''}`}
+                      onClick={() => addToList(hoveredLensTitle, 'favourite')}
+                      title="Mark Favourite"
+                    >
+                      <FiHeart size={14} />
+                    </button>
+                    <button
+                      type="button"
+                      className="ntw-insp-btn close"
+                      onClick={() => setInspectorOpen(false)}
+                    >
+                      Close
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+          </>
         ) : (
           <div className="voronoi-grid-scroll container">
             {activeLoading && activeTitles.length === 0 ? (

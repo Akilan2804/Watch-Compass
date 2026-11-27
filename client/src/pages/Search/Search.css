@@ -1006,24 +1006,26 @@
   color: #a89f91;
 }
 
-.voronoi-zoom-controls {
+.voronoi-lens-controls {
   position: absolute;
   bottom: 20px;
   right: 20px;
-  z-index: 20;
+  z-index: 25;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  align-items: flex-end;
+  gap: 8px;
 }
 
-.voronoi-zoom-controls button {
-  width: 36px;
-  height: 36px;
-  border-radius: 10px;
-  background: rgba(12, 12, 16, 0.86);
+.voronoi-gear-btn {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: rgba(12, 12, 16, 0.88);
   backdrop-filter: blur(12px);
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.16);
   color: #F8F1E7;
+  font-size: 1rem;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1031,9 +1033,257 @@
   transition: all 0.18s ease;
 }
 
-.voronoi-zoom-controls button:hover {
+.voronoi-gear-btn:hover,
+.voronoi-gear-btn.active {
   background: #5B0F18;
   border-color: #C49A6C;
+}
+
+.voronoi-settings-popover {
+  padding: 0.75rem 1rem;
+  border-radius: 12px;
+  background: rgba(12, 12, 16, 0.94);
+  backdrop-filter: blur(16px);
+  border: 1px solid rgba(196, 154, 108, 0.3);
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  min-width: 190px;
+}
+
+.voronoi-setting-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  font-size: 0.76rem;
+  color: #d9ccba;
+}
+
+.voronoi-setting-row input[type="range"] {
+  width: 96px;
+  accent-color: #C49A6C;
+}
+
+/* Top-Center Hover Title HUD */
+.ntw-center-hud {
+  position: absolute;
+  top: 112px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 18;
+  text-align: center;
+  pointer-events: none;
+  max-width: min(680px, 90vw);
+  text-shadow: 0 4px 20px rgba(0, 0, 0, 0.95);
+}
+
+.ntw-hud-title {
+  margin: 0 0 6px;
+  font-size: clamp(1.35rem, 2.8vw, 2.1rem);
+  font-weight: 800;
+  color: #ffffff;
+  letter-spacing: -0.02em;
+}
+
+.ntw-hud-year {
+  font-weight: 400;
+  color: rgba(255, 255, 255, 0.65);
+}
+
+.ntw-hud-genres {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ntw-genre-pill {
+  padding: 3px 9px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.12);
+  backdrop-filter: blur(6px);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: #f3ece2;
+  font-size: 0.72rem;
+  font-weight: 600;
+}
+
+/* Circular Score Ring (76%, 85%, etc.) */
+.ntw-score-ring {
+  position: relative;
+  width: 34px;
+  height: 34px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.ntw-score-ring.lg {
+  width: 44px;
+  height: 44px;
+}
+
+.ntw-ring-svg {
+  width: 100%;
+  height: 100%;
+  transform: rotate(-90deg);
+}
+
+.ntw-ring-bg {
+  fill: rgba(10, 10, 12, 0.75);
+  stroke: rgba(255, 255, 255, 0.18);
+  stroke-width: 3;
+}
+
+.ntw-ring-fg {
+  fill: none;
+  stroke: #F8F1E7;
+  stroke-width: 3;
+  stroke-linecap: round;
+}
+
+.ntw-score-ring span {
+  position: absolute;
+  font-size: 0.66rem;
+  font-weight: 800;
+  color: #ffffff;
+}
+
+.ntw-score-ring.lg span {
+  font-size: 0.78rem;
+}
+
+.ntw-score-ring span small {
+  font-size: 0.5rem;
+  opacity: 0.75;
+}
+
+/* Top-Left Floating Backdrop Card (nothing-to-watch.port80.ch style) */
+.ntw-inspector-card {
+  position: absolute;
+  top: 112px;
+  left: 20px;
+  z-index: 24;
+  width: min(400px, calc(100vw - 40px));
+  border-radius: 16px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.85);
+  background: #0d0d10;
+}
+
+.ntw-inspector-bg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0.45;
+}
+
+.ntw-inspector-scrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    180deg,
+    rgba(8, 8, 10, 0.45) 0%,
+    rgba(8, 8, 10, 0.88) 55%,
+    rgba(8, 8, 10, 0.98) 100%
+  );
+}
+
+.ntw-inspector-content {
+  position: relative;
+  z-index: 2;
+  padding: 1.15rem 1.25rem;
+}
+
+.ntw-inspector-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  margin-bottom: 0.65rem;
+}
+
+.ntw-inspector-title {
+  margin: 0 0 6px;
+  font-size: 1.35rem;
+  font-weight: 800;
+  color: #ffffff;
+  line-height: 1.15;
+}
+
+.ntw-inspector-title span {
+  font-weight: 400;
+  color: rgba(255, 255, 255, 0.65);
+  font-size: 1.05rem;
+}
+
+.ntw-inspector-genres {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.ntw-inspector-overview {
+  font-size: 0.82rem;
+  line-height: 1.48;
+  color: #e4dcd0;
+  margin: 0 0 0.9rem;
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.ntw-inspector-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ntw-insp-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0.42rem 0.78rem;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  color: #ffffff;
+  font-size: 0.76rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.16s ease;
+}
+
+.ntw-insp-btn:hover {
+  background: rgba(255, 255, 255, 0.22);
+}
+
+.ntw-insp-btn.icon {
+  padding: 0.42rem 0.55rem;
+}
+
+.ntw-insp-btn.active {
+  background: #5B0F18;
+  border-color: #C49A6C;
+}
+
+.ntw-insp-btn.fav {
+  background: #7c1824;
+  border-color: #ff6b81;
+  color: #ffd6dc;
+}
+
+.ntw-insp-btn.close {
+  margin-left: auto;
+  background: rgba(0, 0, 0, 0.45);
 }
 
 .voronoi-hint-pill {

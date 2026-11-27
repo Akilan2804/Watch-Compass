@@ -1,357 +1,330 @@
 import { useEffect, useRef, useState, useCallback } from 'react';
-import { FiZoomIn, FiZoomOut, FiMaximize2, FiStar } from 'react-icons/fi';
 import type { NormalizedTitle } from '../../types';
 
 interface VoronoiFinderProps {
   titles: NormalizedTitle[];
   loading: boolean;
+  pinnedActive: boolean;
+  onHoverTitle: (title: NormalizedTitle | null) => void;
   onSelectTitle: (title: NormalizedTitle) => void;
 }
 
-interface Point {
-  x: number;
-  y: number;
-}
-
-interface SeedNode {
+interface GridCell {
+  col: number;
+  row: number;
+  baseX: number;
+  baseY: number;
   title: NormalizedTitle;
-  x: number;
-  y: number;
-  vx: number;
-  vy: number;
   img: HTMLImageElement | null;
   imgLoaded: boolean;
   hue: number;
 }
 
-/**
- * Clips a convex polygon against the half-plane closer to seed `a` than seed `b`.
- */
-function clipPolygonHalfPlane(poly: Point[], ax: number, ay: number, bx: number, by: number): Point[] {
-  if (poly.length === 0) return poly;
-  const mx = (ax + bx) * 0.5;
-  const my = (ay + by) * 0.5;
-  const nx = bx - ax;
-  const ny = by - ay;
-
-  const out: Point[] = [];
-  for (let i = 0; i < poly.length; i++) {
-    const curr = poly[i];
-    const next = poly[(i + 1) % poly.length];
-    const dCurr = (curr.x - mx) * nx + (curr.y - my) * ny;
-    const dNext = (next.x - mx) * nx + (next.y - my) * ny;
-
-    const currIn = dCurr <= 0;
-    const nextIn = dNext <= 0;
-
-    if (currIn && nextIn) {
-      out.push(next);
-    } else if (currIn && !nextIn) {
-      const t = dCurr / (dCurr - dNext);
-      out.push({
-        x: curr.x + t * (next.x - curr.x),
-        y: curr.y + t * (next.y - curr.y),
-      });
-    } else if (!currIn && nextIn) {
-      const t = dCurr / (dCurr - dNext);
-      out.push({
-        x: curr.x + t * (next.x - curr.x),
-        y: curr.y + t * (next.y - curr.y),
-      });
-      out.push(next);
-    }
-  }
-  return out;
+function drawRoundedRect(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number
+) {
+  const radius = Math.min(r, w * 0.5, h * 0.5);
+  ctx.beginPath();
+  ctx.moveTo(x + radius, y);
+  ctx.lineTo(x + w - radius, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + radius);
+  ctx.lineTo(x + w, y + h - radius);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - radius, y + h);
+  ctx.lineTo(x + radius, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - radius);
+  ctx.lineTo(x, y + radius);
+  ctx.quadraticCurveTo(x, y, x + radius, y);
+  ctx.closePath();
 }
 
-function pointInPolygon(px: number, py: number, poly: Point[]): boolean {
-  let inside = false;
-  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
-    const xi = poly[i].x;
-    const yi = poly[i].y;
-    const xj = poly[j].x;
-    const yj = poly[j].y;
-    const intersect = yi > py !== yj > py && px < ((xj - xi) * (py - yi)) / (yj - yi + 1e-9) + xi;
-    if (intersect) inside = !inside;
-  }
-  return inside;
-}
-
-function polygonBounds(poly: Point[]) {
-  let minX = Infinity;
-  let minY = Infinity;
-  let maxX = -Infinity;
-  let maxY = -Infinity;
-  for (const p of poly) {
-    if (p.x < minX) minX = p.x;
-    if (p.y < minY) minY = p.y;
-    if (p.x > maxX) maxX = p.x;
-    if (p.y > maxY) maxY = p.y;
-  }
-  return { minX, minY, maxX, maxY, width: maxX - minX, height: maxY - minY };
-}
-
-export default function VoronoiFinder({ titles, loading, onSelectTitle }: VoronoiFinderProps) {
+export default function VoronoiFinder({
+  titles,
+  loading,
+  pinnedActive,
+  onHoverTitle,
+  onSelectTitle,
+}: VoronoiFinderProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const nodesRef = useRef<SeedNode[]>([]);
-  const polygonsRef = useRef<Point[][]>([]);
-  const hoveredIdxRef = useRef<number>(-1);
+  const cellsRef = useRef<GridCell[]>([]);
+  const activeIdxRef = useRef<number>(-1);
 
-  // Camera pan & zoom
-  const camRef = useRef({ x: 0, y: 0, zoom: 1 });
-  const dragRef = useRef<{ active: boolean; startX: number; startY: number; camX: number; camY: number; moved: boolean }>({
+  // Smoothly interpolated lens position + pan offset
+  const targetLensRef = useRef({ x: 0, y: 0 });
+  const currentLensRef = useRef({ x: 0, y: 0 });
+  const panRef = useRef({ x: 0, y: 0 });
+  const dragRef = useRef({
     active: false,
     startX: 0,
     startY: 0,
-    camX: 0,
-    camY: 0,
+    panX: 0,
+    panY: 0,
     moved: false,
   });
 
-  const [hoveredTitle, setHoveredTitle] = useState<NormalizedTitle | null>(null);
-  const [cursorPos, setCursorPos] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
-  const [, setTick] = useState(0);
+  // Tuning controls (depth/bulge strength & lens radius)
+  const [depth, setDepth] = useState(1.0);
+  const [lensRadius, setLensRadius] = useState(250);
+  const [settingsOpen, setSettingsOpen] = useState(false);
 
-  // World bounds for the Voronoi diagram
-  const WORLD_W = 1800;
-  const WORLD_H = 1100;
+  // Image cache by URL so reloading doesn't re-fetch
+  const imageCacheRef = useRef<Map<string, HTMLImageElement>>(new Map());
 
-  // Initialize seed nodes when titles change
-  useEffect(() => {
-    const count = titles.length;
-    if (count === 0) {
-      nodesRef.current = [];
-      polygonsRef.current = [];
+  // Build dense grid of cells across viewport whenever titles or container size changes
+  const buildGrid = useCallback(() => {
+    const container = containerRef.current;
+    if (!container || titles.length === 0) {
+      cellsRef.current = [];
       return;
     }
 
-    // Arrange initial seeds in a jittered phyllotaxis / golden spiral for even distribution
-    const cx = WORLD_W / 2;
-    const cy = WORLD_H / 2;
-    const nodes: SeedNode[] = titles.map((title, i) => {
-      const angle = i * 2.3999632; // golden angle
-      const radius = Math.sqrt((i + 0.5) / count) * Math.min(WORLD_W, WORLD_H) * 0.44;
-      const x = Math.max(80, Math.min(WORLD_W - 80, cx + Math.cos(angle) * radius * 1.35));
-      const y = Math.max(80, Math.min(WORLD_H - 80, cy + Math.sin(angle) * radius * 0.9));
+    const rect = container.getBoundingClientRect();
+    const w = Math.max(rect.width, 600);
+    const h = Math.max(rect.height, 400);
 
-      const node: SeedNode = {
-        title,
-        x,
-        y,
-        vx: 0,
-        vy: 0,
-        img: null,
-        imgLoaded: false,
-        hue: (i * 37) % 360,
-      };
+    // Cell spacing — dense mosaic like nothing-to-watch.port80.ch
+    const stepX = 46;
+    const stepY = 62;
+    const cols = Math.ceil(w / stepX) + 6;
+    const rows = Math.ceil(h / stepY) + 6;
+    const offsetX = (w - (cols - 1) * stepX) * 0.5;
+    const offsetY = (h - (rows - 1) * stepY) * 0.5;
 
-      if (title.posterPath) {
-        const img = new Image();
-        img.onload = () => {
-          node.imgLoaded = true;
-          setTick((t) => t + 1);
-        };
-        img.src = title.posterPath;
-        node.img = img;
-      }
-      return node;
-    });
+    const newCells: GridCell[] = [];
+    let idx = 0;
 
-    // Run 18 fast Lloyd-like force-relaxation steps so cells are balanced & organic
-    for (let step = 0; step < 18; step++) {
-      for (let i = 0; i < nodes.length; i++) {
-        let fx = 0;
-        let fy = 0;
-        for (let j = 0; j < nodes.length; j++) {
-          if (i === j) continue;
-          const dx = nodes[i].x - nodes[j].x;
-          const dy = nodes[i].y - nodes[j].y;
-          const distSq = dx * dx + dy * dy + 1;
-          if (distSq < 65000) {
-            const force = 2600 / distSq;
-            fx += dx * force;
-            fy += dy * force;
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const title = titles[idx % titles.length];
+        idx++;
+
+        let img: HTMLImageElement | null = null;
+        let imgLoaded = false;
+
+        if (title.posterPath) {
+          const cached = imageCacheRef.current.get(title.posterPath);
+          if (cached) {
+            img = cached;
+            imgLoaded = cached.complete && cached.naturalWidth > 0;
+          } else {
+            const created = new Image();
+            created.src = title.posterPath;
+            imageCacheRef.current.set(title.posterPath, created);
+            img = created;
           }
         }
-        // Gentle pull toward center
-        fx += (cx - nodes[i].x) * 0.015;
-        fy += (cy - nodes[i].y) * 0.015;
 
-        nodes[i].x = Math.max(70, Math.min(WORLD_W - 70, nodes[i].x + fx * 0.4));
-        nodes[i].y = Math.max(70, Math.min(WORLD_H - 70, nodes[i].y + fy * 0.4));
+        newCells.push({
+          col: c,
+          row: r,
+          baseX: offsetX + c * stepX,
+          baseY: offsetY + r * stepY,
+          title,
+          img,
+          imgLoaded,
+          hue: (idx * 29) % 360,
+        });
       }
     }
 
-    nodesRef.current = nodes;
+    cellsRef.current = newCells;
 
-    // Precompute Voronoi polygons in world coordinates
-    const boundingBox: Point[] = [
-      { x: 0, y: 0 },
-      { x: WORLD_W, y: 0 },
-      { x: WORLD_W, y: WORLD_H },
-      { x: 0, y: WORLD_H },
-    ];
-
-    polygonsRef.current = nodes.map((node, i) => {
-      let poly = boundingBox;
-      for (let j = 0; j < nodes.length; j++) {
-        if (i === j) continue;
-        poly = clipPolygonHalfPlane(poly, node.x, node.y, nodes[j].x, nodes[j].y);
-        if (poly.length === 0) break;
-      }
-      return poly;
-    });
-
-    // Center camera to fit viewport
-    const container = containerRef.current;
-    if (container) {
-      const rect = container.getBoundingClientRect();
-      const fitZoom = Math.max(rect.width / WORLD_W, rect.height / WORLD_H) * 1.04;
-      camRef.current = {
-        x: (rect.width - WORLD_W * fitZoom) / 2,
-        y: (rect.height - WORLD_H * fitZoom) / 2,
-        zoom: fitZoom,
-      };
+    // Default lens to center on first load
+    if (targetLensRef.current.x === 0 && targetLensRef.current.y === 0) {
+      targetLensRef.current = { x: w * 0.5, y: h * 0.52 };
+      currentLensRef.current = { x: w * 0.5, y: h * 0.52 };
     }
   }, [titles]);
 
-  // Render canvas
-  const draw = useCallback(() => {
-    const canvas = canvasRef.current;
-    const container = containerRef.current;
-    if (!canvas || !container) return;
+  useEffect(() => {
+    buildGrid();
+    const onResize = () => buildGrid();
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, [buildGrid]);
 
-    const dpr = window.devicePixelRatio || 1;
-    const rect = container.getBoundingClientRect();
-    if (canvas.width !== Math.floor(rect.width * dpr) || canvas.height !== Math.floor(rect.height * dpr)) {
-      canvas.width = Math.floor(rect.width * dpr);
-      canvas.height = Math.floor(rect.height * dpr);
-    }
-
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.fillStyle = '#070709';
-    ctx.fillRect(0, 0, rect.width, rect.height);
-
-    const { x: camX, y: camY, zoom } = camRef.current;
-    ctx.save();
-    ctx.translate(camX, camY);
-    ctx.scale(zoom, zoom);
-
-    const nodes = nodesRef.current;
-    const polys = polygonsRef.current;
-    const hoveredIdx = hoveredIdxRef.current;
-
-    // Draw non-hovered cells first, then hovered cell on top for crisp border
-    const order: number[] = [];
-    for (let i = 0; i < nodes.length; i++) {
-      if (i !== hoveredIdx) order.push(i);
-    }
-    if (hoveredIdx >= 0 && hoveredIdx < nodes.length) {
-      order.push(hoveredIdx);
-    }
-
-    for (const i of order) {
-      const poly = polys[i];
-      const node = nodes[i];
-      if (!poly || poly.length < 3) continue;
-
-      const isHovered = i === hoveredIdx;
-      const bounds = polygonBounds(poly);
-
-      ctx.save();
-      ctx.beginPath();
-      ctx.moveTo(poly[0].x, poly[0].y);
-      for (let k = 1; k < poly.length; k++) {
-        ctx.lineTo(poly[k].x, poly[k].y);
-      }
-      ctx.closePath();
-      ctx.clip();
-
-      if (node.img && node.imgLoaded && node.img.naturalWidth > 0) {
-        // Cover-fit poster image inside Voronoi cell bounding box
-        const imgAspect = node.img.naturalWidth / node.img.naturalHeight;
-        const boxAspect = bounds.width / Math.max(1, bounds.height);
-        let drawW = bounds.width;
-        let drawH = bounds.height;
-        if (imgAspect > boxAspect) {
-          drawH = bounds.height;
-          drawW = drawH * imgAspect;
-        } else {
-          drawW = bounds.width;
-          drawH = drawW / imgAspect;
-        }
-        const drawX = bounds.minX + (bounds.width - drawW) * 0.5;
-        const drawY = bounds.minY + (bounds.height - drawH) * 0.5;
-
-        ctx.drawImage(node.img, drawX, drawY, drawW, drawH);
-
-        // Dark cinematic tint on non-hovered cells so hovered cell pops
-        ctx.fillStyle = isHovered ? 'rgba(11, 11, 11, 0.12)' : 'rgba(11, 11, 11, 0.42)';
-        ctx.fillRect(bounds.minX, bounds.minY, bounds.width, bounds.height);
-      } else {
-        // Fallback gradient tile
-        const grad = ctx.createLinearGradient(bounds.minX, bounds.minY, bounds.maxX, bounds.maxY);
-        grad.addColorStop(0, `hsl(${node.hue}, 32%, 14%)`);
-        grad.addColorStop(1, '#0d0d10');
-        ctx.fillStyle = grad;
-        ctx.fillRect(bounds.minX, bounds.minY, bounds.width, bounds.height);
-      }
-
-      // Subtle title label inside larger cells or on hover
-      if (isHovered || bounds.width > 120) {
-        ctx.fillStyle = 'rgba(248, 241, 231, 0.9)';
-        ctx.font = `${isHovered ? '700' : '600'} ${Math.max(11, Math.min(16, bounds.width * 0.085))}px Inter, system-ui, sans-serif`;
-        ctx.textAlign = 'center';
-        ctx.shadowColor = 'rgba(0,0,0,0.9)';
-        ctx.shadowBlur = 8;
-        const label = node.title.title.length > 22 ? node.title.title.slice(0, 20) + '…' : node.title.title;
-        ctx.fillText(label, node.x, Math.min(bounds.maxY - 14, node.y + 6));
-        ctx.shadowBlur = 0;
-      }
-
-      ctx.restore();
-
-      // Cell border
-      ctx.beginPath();
-      ctx.moveTo(poly[0].x, poly[0].y);
-      for (let k = 1; k < poly.length; k++) {
-        ctx.lineTo(poly[k].x, poly[k].y);
-      }
-      ctx.closePath();
-      ctx.lineWidth = isHovered ? 3.5 / zoom : 2 / zoom;
-      ctx.strokeStyle = isHovered ? '#C49A6C' : '#0B0B0B';
-      ctx.stroke();
-    }
-
-    ctx.restore();
-  }, []);
-
+  // 60fps Fisheye / Bulge Canvas Render Loop
   useEffect(() => {
     let rafId = 0;
-    const renderLoop = () => {
-      draw();
-      rafId = requestAnimationFrame(renderLoop);
-    };
-    rafId = requestAnimationFrame(renderLoop);
-    return () => cancelAnimationFrame(rafId);
-  }, [draw]);
 
-  const screenToWorld = (clientX: number, clientY: number) => {
-    const rect = canvasRef.current?.getBoundingClientRect();
-    if (!rect) return { wx: 0, wy: 0, sx: 0, sy: 0 };
-    const sx = clientX - rect.left;
-    const sy = clientY - rect.top;
-    const { x, y, zoom } = camRef.current;
-    return {
-      wx: (sx - x) / zoom,
-      wy: (sy - y) / zoom,
-      sx,
-      sy,
+    const render = () => {
+      const canvas = canvasRef.current;
+      const container = containerRef.current;
+      if (canvas && container) {
+        const dpr = window.devicePixelRatio || 1;
+        const rect = container.getBoundingClientRect();
+        const targetW = Math.floor(rect.width * dpr);
+        const targetH = Math.floor(rect.height * dpr);
+        if (canvas.width !== targetW || canvas.height !== targetH) {
+          canvas.width = targetW;
+          canvas.height = targetH;
+        }
+
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          // Smoothly lerp lens toward cursor
+          currentLensRef.current.x += (targetLensRef.current.x - currentLensRef.current.x) * 0.16;
+          currentLensRef.current.y += (targetLensRef.current.y - currentLensRef.current.y) * 0.16;
+
+          const lx = currentLensRef.current.x;
+          const ly = currentLensRef.current.y;
+          const panX = panRef.current.x;
+          const panY = panRef.current.y;
+
+          ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+          ctx.fillStyle = '#040406';
+          ctx.fillRect(0, 0, rect.width, rect.height);
+
+          const cells = cellsRef.current;
+          const R = lensRadius;
+
+          // Compute displaced position + scale for every cell, sort back-to-front by scale
+          const renderList: {
+            cell: GridCell;
+            idx: number;
+            x: number;
+            y: number;
+            w: number;
+            h: number;
+            scale: number;
+            alpha: number;
+          }[] = [];
+
+          let closestIdx = -1;
+          let closestDist = Infinity;
+
+          for (let i = 0; i < cells.length; i++) {
+            const cell = cells[i];
+            // Wrap pan seamlessly
+            const cx = cell.baseX + panX;
+            const cy = cell.baseY + panY;
+
+            const dx = cx - lx;
+            const dy = cy - ly;
+            const distSq = dx * dx + dy * dy;
+            const dist = Math.sqrt(distSq);
+
+            if (dist < closestDist) {
+              closestDist = dist;
+              closestIdx = i;
+            }
+
+            // Gaussian bulge influence
+            const influence = Math.exp(-distSq / (2 * (R * 0.48) * (R * 0.48)));
+            // Radial push outward so magnified center tile has room & surrounding tiles curve
+            const push = dist > 0.5 ? (influence * 95 * depth * (1 - Math.exp(-dist / 55))) : 0;
+            const ux = dist > 0.5 ? dx / dist : 0;
+            const uy = dist > 0.5 ? dy / dist : 0;
+
+            const drawX = cx + ux * push;
+            const drawY = cy + uy * push;
+
+            // Scale & brightness falloff
+            const baseW = 34;
+            const baseH = 48;
+            const scale = 0.62 + influence * 3.15 * depth;
+            const w = baseW * scale;
+            const h = baseH * scale;
+
+            // Cull offscreen tiles
+            if (
+              drawX + w * 0.6 < 0 ||
+              drawX - w * 0.6 > rect.width ||
+              drawY + h * 0.6 < 0 ||
+              drawY - h * 0.6 > rect.height
+            ) {
+              continue;
+            }
+
+            const alpha = Math.min(1, 0.16 + influence * 0.88);
+            renderList.push({ cell, idx: i, x: drawX, y: drawY, w, h, scale, alpha });
+          }
+
+          // Update hovered title if center cell changed
+          if (closestIdx !== activeIdxRef.current) {
+            activeIdxRef.current = closestIdx;
+            if (closestIdx >= 0 && cells[closestIdx]) {
+              onHoverTitle(cells[closestIdx].title);
+            }
+          }
+
+          // Sort smallest -> largest so magnified center tiles draw cleanly on top
+          renderList.sort((a, b) => a.scale - b.scale);
+
+          for (const item of renderList) {
+            const { cell, idx, x, y, w, h, alpha } = item;
+            const isCenter = idx === closestIdx;
+            const rx = x - w * 0.5;
+            const ry = y - h * 0.5;
+            const corner = Math.max(3, w * 0.08);
+
+            ctx.save();
+            drawRoundedRect(ctx, rx, ry, w, h, corner);
+            ctx.clip();
+
+            const img = cell.img;
+            if (img && img.complete && img.naturalWidth > 0) {
+              ctx.globalAlpha = alpha;
+              ctx.drawImage(img, rx, ry, w, h);
+            } else {
+              ctx.globalAlpha = alpha * 0.75;
+              ctx.fillStyle = `hsl(${cell.hue}, 26%, 18%)`;
+              ctx.fillRect(rx, ry, w, h);
+            }
+
+            // Slight dark vignette on non-center tiles
+            if (!isCenter) {
+              ctx.globalAlpha = 1;
+              ctx.fillStyle = `rgba(4, 4, 6, ${Math.max(0, 0.55 - alpha * 0.5)})`;
+              ctx.fillRect(rx, ry, w, h);
+            }
+
+            ctx.restore();
+
+            // Subtle crisp border on magnified tiles
+            if (item.scale > 1.35) {
+              drawRoundedRect(ctx, rx, ry, w, h, corner);
+              ctx.lineWidth = isCenter ? 2.2 : 1;
+              ctx.strokeStyle = isCenter
+                ? 'rgba(248, 241, 231, 0.85)'
+                : 'rgba(255, 255, 255, 0.14)';
+              ctx.stroke();
+            }
+          }
+        }
+      }
+
+      rafId = requestAnimationFrame(render);
     };
+
+    rafId = requestAnimationFrame(render);
+    return () => cancelAnimationFrame(rafId);
+  }, [depth, lensRadius, onHoverTitle]);
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const rect = canvasRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    const sx = e.clientX - rect.left;
+    const sy = e.clientY - rect.top;
+
+    targetLensRef.current = { x: sx, y: sy };
+
+    if (dragRef.current.active) {
+      const dx = e.clientX - dragRef.current.startX;
+      const dy = e.clientY - dragRef.current.startY;
+      if (Math.abs(dx) > 5 || Math.abs(dy) > 5) {
+        dragRef.current.moved = true;
+      }
+      panRef.current = {
+        x: Math.max(-300, Math.min(300, dragRef.current.panX + dx)),
+        y: Math.max(-220, Math.min(220, dragRef.current.panY + dy)),
+      };
+    }
   };
 
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
@@ -359,84 +332,26 @@ export default function VoronoiFinder({ titles, loading, onSelectTitle }: Vorono
       active: true,
       startX: e.clientX,
       startY: e.clientY,
-      camX: camRef.current.x,
-      camY: camRef.current.y,
+      panX: panRef.current.x,
+      panY: panRef.current.y,
       moved: false,
     };
-  };
-
-  const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (dragRef.current.active) {
-      const dx = e.clientX - dragRef.current.startX;
-      const dy = e.clientY - dragRef.current.startY;
-      if (Math.abs(dx) > 4 || Math.abs(dy) > 4) {
-        dragRef.current.moved = true;
-      }
-      camRef.current.x = dragRef.current.camX + dx;
-      camRef.current.y = dragRef.current.camY + dy;
-    }
-
-    const { wx, wy, sx, sy } = screenToWorld(e.clientX, e.clientY);
-    setCursorPos({ x: sx, y: sy });
-
-    const polys = polygonsRef.current;
-    let found = -1;
-    for (let i = 0; i < polys.length; i++) {
-      if (pointInPolygon(wx, wy, polys[i])) {
-        found = i;
-        break;
-      }
-    }
-
-    if (found !== hoveredIdxRef.current) {
-      hoveredIdxRef.current = found;
-      setHoveredTitle(found >= 0 ? nodesRef.current[found]?.title ?? null : null);
-    }
   };
 
   const handlePointerUp = () => {
     const wasClick = dragRef.current.active && !dragRef.current.moved;
     dragRef.current.active = false;
-    if (wasClick && hoveredIdxRef.current >= 0) {
-      const node = nodesRef.current[hoveredIdxRef.current];
-      if (node) {
-        onSelectTitle(node.title);
+    if (wasClick && activeIdxRef.current >= 0) {
+      const cell = cellsRef.current[activeIdxRef.current];
+      if (cell) {
+        onSelectTitle(cell.title);
       }
     }
   };
 
   const handleWheel = (e: React.WheelEvent<HTMLCanvasElement>) => {
     e.preventDefault();
-    const { sx, sy } = screenToWorld(e.clientX, e.clientY);
-    const factor = e.deltaY < 0 ? 1.12 : 0.89;
-    const oldZoom = camRef.current.zoom;
-    const newZoom = Math.max(0.45, Math.min(3.0, oldZoom * factor));
-    camRef.current.x = sx - ((sx - camRef.current.x) / oldZoom) * newZoom;
-    camRef.current.y = sy - ((sy - camRef.current.y) / oldZoom) * newZoom;
-    camRef.current.zoom = newZoom;
-  };
-
-  const adjustZoom = (factor: number) => {
-    const rect = containerRef.current?.getBoundingClientRect();
-    if (!rect) return;
-    const cx = rect.width / 2;
-    const cy = rect.height / 2;
-    const oldZoom = camRef.current.zoom;
-    const newZoom = Math.max(0.45, Math.min(3.0, oldZoom * factor));
-    camRef.current.x = cx - ((cx - camRef.current.x) / oldZoom) * newZoom;
-    camRef.current.y = cy - ((cy - camRef.current.y) / oldZoom) * newZoom;
-    camRef.current.zoom = newZoom;
-  };
-
-  const resetCamera = () => {
-    const rect = containerRef.current?.getBoundingClientRect();
-    if (!rect) return;
-    const fitZoom = Math.max(rect.width / WORLD_W, rect.height / WORLD_H) * 1.04;
-    camRef.current = {
-      x: (rect.width - WORLD_W * fitZoom) / 2,
-      y: (rect.height - WORLD_H * fitZoom) / 2,
-      zoom: fitZoom,
-    };
+    setLensRadius((prev) => Math.max(150, Math.min(420, prev + (e.deltaY < 0 ? 22 : -22))));
   };
 
   return (
@@ -447,64 +362,60 @@ export default function VoronoiFinder({ titles, loading, onSelectTitle }: Vorono
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
-        onPointerLeave={() => {
-          dragRef.current.active = false;
-          hoveredIdxRef.current = -1;
-          setHoveredTitle(null);
-        }}
         onWheel={handleWheel}
-        style={{ cursor: dragRef.current.active ? 'grabbing' : hoveredTitle ? 'pointer' : 'grab' }}
+        style={{ cursor: dragRef.current.active ? 'grabbing' : 'pointer' }}
       />
 
-      {/* Loading Overlay */}
       {loading && (
         <div className="voronoi-loading-overlay">
           <div className="voronoi-spinner" />
-          <span>Mapping film universe…</span>
+          <span>Loading film universe…</span>
         </div>
       )}
 
-      {/* Floating Hover Tooltip */}
-      {hoveredTitle && !loading && (
-        <div
-          className="voronoi-hover-tooltip"
-          style={{
-            left: Math.min(cursorPos.x + 18, (containerRef.current?.clientWidth || 800) - 270),
-            top: Math.max(16, Math.min(cursorPos.y - 20, (containerRef.current?.clientHeight || 600) - 110)),
-          }}
+      {/* Subtle Bottom-Right Lens Settings Toggle (like nothing-to-watch.port80.ch) */}
+      <div className="voronoi-lens-controls">
+        {settingsOpen && (
+          <div className="voronoi-settings-popover">
+            <div className="voronoi-setting-row">
+              <span>Lens Depth</span>
+              <input
+                type="range"
+                min="0.4"
+                max="1.4"
+                step="0.05"
+                value={depth}
+                onChange={(e) => setDepth(parseFloat(e.target.value))}
+              />
+            </div>
+            <div className="voronoi-setting-row">
+              <span>Lens Size</span>
+              <input
+                type="range"
+                min="150"
+                max="400"
+                step="10"
+                value={lensRadius}
+                onChange={(e) => setLensRadius(parseInt(e.target.value, 10))}
+              />
+            </div>
+          </div>
+        )}
+        <button
+          type="button"
+          className={`voronoi-gear-btn ${settingsOpen ? 'active' : ''}`}
+          onClick={() => setSettingsOpen((o) => !o)}
+          title="Adjust lens depth & size"
         >
-          <div className="voronoi-tooltip-top">
-            <span className="voronoi-tooltip-type">{hoveredTitle.type.toUpperCase()}</span>
-            {hoveredTitle.rating > 0 && (
-              <span className="voronoi-tooltip-rating">
-                <FiStar size={11} /> {hoveredTitle.rating.toFixed(1)}
-              </span>
-            )}
-          </div>
-          <div className="voronoi-tooltip-title">{hoveredTitle.title}</div>
-          <div className="voronoi-tooltip-sub">
-            {hoveredTitle.year || 'Featured'} • Click cell for trailer & details
-          </div>
+          ⚙
+        </button>
+      </div>
+
+      {!pinnedActive && (
+        <div className="voronoi-hint-pill">
+          Move cursor to magnify · Click any poster to inspect · Scroll to resize lens
         </div>
       )}
-
-      {/* Bottom-Right Zoom & Reset Controls */}
-      <div className="voronoi-zoom-controls">
-        <button type="button" onClick={() => adjustZoom(1.2)} title="Zoom in">
-          <FiZoomIn />
-        </button>
-        <button type="button" onClick={() => adjustZoom(0.82)} title="Zoom out">
-          <FiZoomOut />
-        </button>
-        <button type="button" onClick={resetCamera} title="Reset view">
-          <FiMaximize2 />
-        </button>
-      </div>
-
-      {/* Bottom-Left Hint */}
-      <div className="voronoi-hint-pill">
-        Drag to pan · Scroll to zoom · Click any cell to explore
-      </div>
     </div>
   );
 }

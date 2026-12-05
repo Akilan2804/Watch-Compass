@@ -1,7 +1,9 @@
 import { Response } from 'express';
+import mongoose from 'mongoose';
 import LibraryEntry, { ILibraryEntry } from '../models/LibraryEntry';
 import { AuthRequest } from '../middleware/auth';
 import { supabase } from '../config/supabase';
+import { isNetworkOrDnsError } from '../services/localUserStore';
 
 const mapSupabaseEntry = (row: any) => ({
   _id: row.id,
@@ -37,8 +39,8 @@ export const getLibrary = async (req: AuthRequest, res: Response): Promise<void>
 
       const { data, error } = await query;
       if (error) {
-        // If table hasn't been created in Supabase yet, return empty gracefully
-        if (error.message?.includes('schema cache')) {
+        // If table hasn't been created or Supabase is unreachable, return empty gracefully
+        if (error.message?.includes('schema cache') || isNetworkOrDnsError(error)) {
           res.json({ success: true, library: [], entries: [] });
           return;
         }
@@ -46,6 +48,11 @@ export const getLibrary = async (req: AuthRequest, res: Response): Promise<void>
       }
       const mapped = (data || []).map(mapSupabaseEntry);
       res.json({ success: true, library: mapped, entries: mapped });
+      return;
+    }
+
+    if (mongoose.connection.readyState !== 1) {
+      res.json({ success: true, library: [], entries: [] });
       return;
     }
 

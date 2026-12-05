@@ -5,7 +5,7 @@ create table if not exists public.library_entries (
   external_id text not null,
   source text not null check (source in ('tmdb', 'anilist', 'curated')),
   type text not null check (type in ('movie', 'series', 'anime')),
-  status text not null check (status in ('watching', 'completed', 'plan_to_watch', 'dropped', 'on_hold')),
+  status text not null check (status in ('watching', 'completed', 'plan_to_watch', 'favourite', 'dropped', 'on_hold')),
   title text not null,
   poster_path text default '',
   user_rating numeric,

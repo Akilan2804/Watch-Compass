@@ -1,96 +1,79 @@
 # 🧭 Watch Compass
 
-> **Movie, TV Series & Anime Finder & Decision Maker**
-> Inspired by *"There is Nothing to Watch"*, built with a modern cinematic dark UI, TMDB, and AniList.
+**Full-stack Movie, TV Series & Anime Discovery Platform** built with React 19, TypeScript, Express, TMDB, AniList, and Supabase — featuring an interactive 60 FPS fisheye poster universe inspired by *"Nothing to Watch?"*.
+
+[![Live App](https://img.shields.io/badge/Live%20Demo-Vercel-000000?style=flat-square&logo=vercel)](https://watch-compass-six.vercel.app)
+[![API Status](https://img.shields.io/badge/API-Render-46E3B7?style=flat-square&logo=render&logoColor=000)](https://watch-compass.onrender.com/api/health)
+[![TypeScript](https://img.shields.io/badge/TypeScript-React%2019%20%2B%20Express%205-3178C6?style=flat-square&logo=typescript&logoColor=fff)](https://www.typescriptlang.org/)
+
+- **Live Frontend**: https://watch-compass-six.vercel.app
+- **Backend API**: https://watch-compass.onrender.com
 
 ---
 
-## 🌟 Key Features
+## ✨ Key Features
 
-1. **🧭 Decision Compass ("There is Nothing to Watch" Mode)**
-   - Designed for when you don't know what to watch and want an instant decision.
-   - Interactive format selector: **Movies 🎬**, **TV Shows 📺**, or **Anime ⛩️**.
-   - Curated Vibe & Mood choices:
-     - 🧠 *Mind Bending* (Sci-Fi, mystery & twists)
-     - 🍿 *Edge of Your Seat* (Suspense & high adrenaline)
-     - ☀️ *Feel-Good* (Uplifting & comfort)
-     - 😂 *Laugh Out Loud* (Pure comedy)
-     - 🔪 *Dark & Gritty* (Noir, true crime)
-     - 💥 *Adrenaline Rush* (Action blockbusters)
-     - 😭 *Tearjerker* (Emotional dramas)
-     - 👻 *Nightmare Fuel* (Chilling horror)
-     - 🐉 *Epic Escapes* (High fantasy & adventure)
-   - Fine-tuning controls for **Era (2020s, 2010s, 2000s, 90s, Classics)**, **Minimum Rating Slider**, and **Language**.
-   - **Interactive Compass Spinning Animation** with instant recommendation spotlight, trailer player embed, and a quick **"Try Another"** (or press <kbd>Spacebar</kbd>) cycle without page reload!
+### 🌌 Global Finder (Interactive Fisheye Poster Universe)
+- **Full-Screen Canvas Mosaic**: Pre-rounded sprite atlas (`10,000` slots) + time-sliced background buffer rendering `10k`, `25k`, or `50k` miniature posters across the entire viewport with smooth 60 FPS spherical lens magnification.
+- **Cinema Industry & Era Separation**: Filter the universe by **All Cinema**, **Hollywood**, **Kollywood**, **Bollywood**, **Tollywood**, **Mollywood**, **Korean**, or **Japanese** across **90s**, **2000s**, **2010s**, and **2020s–Now** (up to 6,800–8,100+ unique films loaded progressively).
+- **Hardware-Aware Adaptive Smoothness**: Automatically probes CPU cores, RAM, and WebGL GPU tier and monitors active FPS to step down quality (`Auto`, `Battery Saver`, `Standard`, `High Detail`) if frame rates dip.
+- **Live Floating Inspector Card**: Hover to preview title, genres, and score ring; click any poster to pin the backdrop inspector card, view trailers/details, or save straight to **My List**.
 
-2. **🔍 Universal Search & Editorial Spotlight**
-   - Clean, intentional search trigger: searches only execute on button submit or pressing Enter, preventing disruptive live typing interruptions.
-   - Comprehensive editorial movie details modal: viewing title details highlights the director, tagline, synopsis, format, language, critic reviews, and trailer preview (identical to the Premieres news layout).
-   - Responsive card grid layout with uniform 2:3 aspect ratio posters and streaming platform badges.
-   - Filter chips to toggle between **All Types**, **Movies**, **TV Series**, and **Anime**.
-   - Sort by relevance, top-rated, or newest release.
+### 🧭 Decision Compass ("Nothing to Watch" Mode)
+- Pick **Movies**, **TV Shows**, or **Anime**, streaming platform, mood/vibe, era, minimum score, and language, then spin the compass for an instant pick without repeats (<kbd>Spacebar</kbd> for next recommendation).
 
-3. **🔥 Trending Showcase**
-   - Worldwide Top 10 movies updated daily via TMDb.
-   - Best-of-genre filter matrix supporting English, Hindi, Tamil, Telugu, and Malayalam cinema.
-   - Editorial popup modals and quick trailer previews.
+### 🎯 Preference Finder, Trending & Upcoming Premieres
+- **Preference Finder**: Multi-filter discovery across genres, streaming providers (Netflix, Prime Video, Disney+, Apple TV, Crunchyroll, Max), score slider, year/decade (`2010s`, `2000s`), sorting, and **Roll Random** dice picker.
+- **Trending & Premieres**: Daily Worldwide Top 10, regional language genre matrix (`EN`, `TA`, `HI`, `TE`, `ML`, `KO`, `JA`), upcoming theatrical premieres, and editorial detail modals with YouTube trailers.
 
-4. **📅 Upcoming Premieres**
-   - Featured blockbuster premiere showcase with high-res backdrops and rating highlights.
-   - Latest premieres stack and upcoming release carousels.
-
-5. **🎯 Advanced Global Finder**
-   - Detailed multi-filter discovery: multi-select genres, streaming providers (Netflix, Prime Video, Disney+, Crunchyroll, Apple TV, Max), rating thresholds, year range, and sorting.
-   - Direct AniList GraphQL integration for comprehensive anime catalog browsing.
-
-6. **🎬 Cinematic Title Details**
-   - Dynamic backdrop banner with gradient glow.
-   - Full metadata: rating, release date, runtime, genres, synopsis, cast & character carousel.
-   - Streaming provider availability (**Flatrate Stream, Rent, Buy**).
-   - Embedded video trailer modal.
-   - Related recommendations grid.
-
-7. **📚 Watchlist & Episode Tracker (Personal Library)**
-   - Status tracking: *Watching*, *Plan to Watch*, *Completed*, *Favorites*, *Dropped*.
-   - **Episode Tracker**: Quick **`+1 Ep`** button to log TV episodes or anime progress.
-   - Stat summary strip showing total saved, watching, completed, and favorite counts.
-
-8. **🔐 User Authentication & Persistence**
-   - JWT-based authentication stored in secure cookies.
-   - Bcrypt password hashing and Mongoose data models.
-   - One-click demo login button for testing.
+### 📚 Account-Isolated My List & Library
+- 3-column organizer (**Watching**, **Completed**, **Favourite**) with per-account storage isolation (`wc_my_list_<account>`) synced with `/api/library` (Supabase Postgres + resilient fallback store).
+- JWT cookie authentication via Supabase Auth with resilient MongoDB / local bcrypt fallback.
 
 ---
 
-## 🚀 Running the Project Locally
+## 🛠️ Tech Stack
 
-### 1. Backend Server Setup
+| Layer | Technologies |
+|---|---|
+| **Frontend** | React 19, TypeScript, Vite 8, React Router v7, TanStack Query, Axios, Recharts, Vanilla CSS, HTML5 2D Canvas |
+| **Backend** | Node.js, Express 5, TypeScript, Zod, JWT (`jsonwebtoken`), `bcryptjs`, `node-cache`, Helmet, CORS, Rate Limiting |
+| **Database & Auth** | Supabase (Auth + PostgreSQL `library_entries`), Mongoose / MongoDB fallback |
+| **APIs** | TMDB v3 API (Movies & TV), AniList GraphQL API (Anime) |
+| **Hosting** | Vercel (Frontend), Render (Backend) |
 
+---
+
+## 🚀 Running Locally
+
+### 1. Backend (`/server`)
 ```bash
 cd server
 npm install
 ```
 
-Configure your `server/.env` file:
+Create `server/.env`:
 ```env
 PORT=5000
 NODE_ENV=development
 MONGO_URI=mongodb://127.0.0.1:27017/watchcompass
-JWT_SECRET=your_jwt_secret_key_here
+JWT_SECRET=your_jwt_secret_key
 JWT_EXPIRES_IN=7d
-TMDB_API_KEY=your_tmdb_api_key_here
+TMDB_API_KEY=your_tmdb_api_key
 TMDB_BASE_URL=https://api.themoviedb.org/3
 ANILIST_BASE_URL=https://graphql.anilist.co
 CLIENT_URL=http://localhost:5173
+SUPABASE_URL=https://your-project.supabase.co
+SUPABASE_ANON_KEY=your_supabase_publishable_or_anon_key
+SUPABASE_SERVICE_ROLE_KEY=your_supabase_secret_or_service_role_key
 ```
 
-Start the backend server:
+Optionally run [server/supabase-schema.sql](server/supabase-schema.sql) in your Supabase **SQL Editor** to enable `library_entries` persistence, then start the server:
 ```bash
 npm run dev
 ```
 
-### 2. Frontend Client Setup
-
+### 2. Frontend (`/client`)
 ```bash
 cd client
 npm install
@@ -98,13 +81,3 @@ npm run dev
 ```
 
 Open `http://localhost:5173` in your browser.
-
----
-
-## 🛠️ Tech Stack
-
-- **Frontend**: React 19, TypeScript, Vite, React Router v7, Vanilla CSS Design System with Glassmorphism, React Icons.
-- **Backend**: Node.js, Express, TypeScript, Mongoose, Zod, JWT, Axios, Helmet, CORS, Rate Limiting.
-- **External Data Providers**: 
-  - [The Movie Database (TMDB) v3 API](https://developer.themoviedb.org/) for Movies and TV Series.
-  - [AniList GraphQL API](https://anilist.gitbook.io/anilist-apiv2-docs/) for Anime discovery, genres, and metadata.

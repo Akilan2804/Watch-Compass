@@ -1065,6 +1065,34 @@
   accent-color: #C49A6C;
 }
 
+.voronoi-density-pills {
+  display: flex;
+  gap: 4px;
+}
+
+.voronoi-density-btn {
+  padding: 2px 7px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.06);
+  color: #d9ccba;
+  font-size: 0.7rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.voronoi-density-btn:hover {
+  border-color: rgba(196, 154, 108, 0.55);
+  color: #ffffff;
+}
+
+.voronoi-density-btn.active {
+  background: #5B0F18;
+  border-color: #C49A6C;
+  color: #ffffff;
+}
+
 /* Top-Center Hover Title HUD */
 .ntw-center-hud {
   position: absolute;

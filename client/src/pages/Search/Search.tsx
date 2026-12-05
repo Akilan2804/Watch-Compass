@@ -156,12 +156,20 @@ export default function Search() {
           setNtwLoading(false);
         }
 
-        // Batch 2: expand to ~1,800–2,000+ unique movies in background
+        // Batch 2: expand to ~2,000+ unique movies in background
         const res2 = await finderAPI.universe(2);
-        const combined = dedupe([...firstBatch, ...(res2.data?.results || [])]);
+        const batch2Combined = dedupe([...firstBatch, ...(res2.data?.results || [])]);
 
-        if (!cancelled && combined.length > firstBatch.length) {
-          setNtwResults(combined);
+        if (!cancelled && batch2Combined.length > firstBatch.length) {
+          setNtwResults(batch2Combined);
+        }
+
+        // Batch 3: expand further to ~3,500-4,000+ unique movies
+        const res3 = await finderAPI.universe(3);
+        const allCombined = dedupe([...batch2Combined, ...(res3.data?.results || [])]);
+
+        if (!cancelled && allCombined.length > batch2Combined.length) {
+          setNtwResults(allCombined);
         }
       } catch (err) {
         console.error('Fisheye universe load error:', err);

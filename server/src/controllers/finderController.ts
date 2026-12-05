@@ -276,55 +276,95 @@ export const moodDiscover = async (req: Request, res: Response): Promise<void> =
   }
 };
 
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+async function runChunkedDiscover(
+  factories: Array<() => Promise<any>>,
+  chunkSize = 22,
+  delayMs = 140
+): Promise<any[]> {
+  const results: any[] = [];
+  for (let i = 0; i < factories.length; i += chunkSize) {
+    const chunk = factories.slice(i, i + chunkSize).map((fn) => fn());
+    const settled = await Promise.allSettled(chunk);
+    for (const s of settled) {
+      if (s.status === 'fulfilled' && s.value) {
+        results.push(s.value);
+      }
+    }
+    if (i + chunkSize < factories.length) {
+      await sleep(delayMs);
+    }
+  }
+  return results;
+}
+
 // ──────────────────────────────────────────────────────────
-// GET /api/finder/universe?batch=1|2
-// Returns hundreds/thousands of unique movies for the dense fisheye mosaic
+// GET /api/finder/universe?batch=1|2|3
+// Returns thousands of unique movies for the dense fisheye mosaic
 // ──────────────────────────────────────────────────────────
 export const getUniverse = async (req: Request, res: Response): Promise<void> => {
   try {
-    const batch = req.query.batch === '2' ? '2' : '1';
-    const cacheKey = `universe_batch_${batch}`;
+    const rawBatch = String(req.query.batch || '1');
+    const batch = rawBatch === '3' ? '3' : rawBatch === '2' ? '2' : '1';
+    const cacheKey = `universe_v2_batch_${batch}`;
     const cached = universeCache.get<any[]>(cacheKey);
     if (cached) {
       res.json({ success: true, batch, total: cached.length, results: cached });
       return;
     }
 
-    const tasks: Promise<any>[] = [];
+    const factories: Array<() => Promise<any>> = [];
 
     if (batch === '1') {
       // Fast batch 1: 25 pages of popular movies (~500 unique movies)
       for (let p = 1; p <= 25; p++) {
-        tasks.push(
-          discoverTMDB({ mediaType: 'movie', minRating: 5.8, sortBy: 'popularity.desc', page: p })
-        );
-      }
-    } else {
-      // Deep batch 2: 75 more pages across popularity, vote_count, top rated, and revenue (~1,500+ more unique movies)
-      for (let p = 26; p <= 55; p++) {
-        tasks.push(
+        factories.push(() =>
           discoverTMDB({ mediaType: 'movie', minRating: 5.5, sortBy: 'popularity.desc', page: p })
         );
       }
-      for (let p = 1; p <= 25; p++) {
-        tasks.push(
-          discoverTMDB({ mediaType: 'movie', minRating: 6.2, sortBy: 'vote_count.desc', page: p })
+    } else if (batch === '2') {
+      // Deep batch 2: 95 pages across popularity, vote_count, and box office revenue
+      for (let p = 26; p <= 70; p++) {
+        factories.push(() =>
+          discoverTMDB({ mediaType: 'movie', minRating: 5.2, sortBy: 'popularity.desc', page: p })
+        );
+      }
+      for (let p = 1; p <= 30; p++) {
+        factories.push(() =>
+          discoverTMDB({ mediaType: 'movie', minRating: 6.0, sortBy: 'vote_count.desc', page: p })
         );
       }
       for (let p = 1; p <= 20; p++) {
-        tasks.push(
-          discoverTMDB({ mediaType: 'movie', minRating: 7.0, sortBy: 'vote_average.desc', page: p })
+        factories.push(() =>
+          discoverTMDB({ mediaType: 'movie', minRating: 5.5, sortBy: 'revenue.desc', page: p })
+        );
+      }
+    } else {
+      // Deep batch 3: 130 more pages across deep popularity, top-rated classics, and recent acclaimed films
+      for (let p = 71; p <= 150; p++) {
+        factories.push(() =>
+          discoverTMDB({ mediaType: 'movie', minRating: 5.0, sortBy: 'popularity.desc', page: p })
+        );
+      }
+      for (let p = 1; p <= 30; p++) {
+        factories.push(() =>
+          discoverTMDB({ mediaType: 'movie', minRating: 6.8, sortBy: 'vote_average.desc', page: p })
+        );
+      }
+      for (let p = 1; p <= 20; p++) {
+        factories.push(() =>
+          discoverTMDB({ mediaType: 'movie', minRating: 6.0, sortBy: 'primary_release_date.desc', page: p })
         );
       }
     }
 
-    const settled = await Promise.allSettled(tasks);
+    const payloads = await runChunkedDiscover(factories, 22, 140);
     const seen = new Set<string>();
     const results: any[] = [];
 
-    for (const s of settled) {
-      if (s.status !== 'fulfilled') continue;
-      const rawList = s.value?.results || [];
+    for (const data of payloads) {
+      const rawList = data?.results || [];
       for (const raw of rawList) {
         const norm = normalizeTMDBSearchResult({ ...raw, media_type: 'movie' });
         if (!norm || !norm.posterPath) continue;

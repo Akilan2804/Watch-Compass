@@ -2,11 +2,11 @@
 
 **Full-stack Movie, TV Series & Anime Discovery Platform** built with React 19, TypeScript, Express, TMDB, AniList, and Supabase — featuring an interactive 60 FPS fisheye poster universe inspired by *"Nothing to Watch?"*.
 
-[![Live App](https://img.shields.io/badge/Live%20Demo-Vercel-000000?style=flat-square&logo=vercel)](https://watch-compass-six.vercel.app)
+[![Live App](https://img.shields.io/badge/Live%20Demo-Vercel-000000?style=flat-square&logo=vercel)](https://watch-compass-web.vercel.app)
 [![API Status](https://img.shields.io/badge/API-Render-46E3B7?style=flat-square&logo=render&logoColor=000)](https://watch-compass.onrender.com/api/health)
 [![TypeScript](https://img.shields.io/badge/TypeScript-React%2019%20%2B%20Express%205-3178C6?style=flat-square&logo=typescript&logoColor=fff)](https://www.typescriptlang.org/)
 
-- **Live Frontend**: https://watch-compass-six.vercel.app
+- **Live Frontend**: https://watch-compass-web.vercel.app
 - **Backend API**: https://watch-compass.onrender.com
 
 ---

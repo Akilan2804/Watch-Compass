@@ -3,7 +3,14 @@ import mongoose from 'mongoose';
 import LibraryEntry, { ILibraryEntry } from '../models/LibraryEntry';
 import { AuthRequest } from '../middleware/auth';
 import { supabase } from '../config/supabase';
-import { isNetworkOrDnsError } from '../services/localUserStore';
+import {
+  isNetworkOrDnsError,
+  getLocalLibrary,
+  upsertLocalLibrary,
+  updateLocalLibrary,
+  deleteLocalLibrary,
+  markLocalEpisode,
+} from '../services/localUserStore';
 
 const mapSupabaseEntry = (row: any) => ({
   _id: row.id,
@@ -38,30 +45,32 @@ export const getLibrary = async (req: AuthRequest, res: Response): Promise<void>
       if (type) query = query.eq('type', String(type));
 
       const { data, error } = await query;
-      if (error) {
-        // If table hasn't been created or Supabase is unreachable, return empty gracefully
-        if (error.message?.includes('schema cache') || isNetworkOrDnsError(error)) {
-          res.json({ success: true, library: [], entries: [] });
-          return;
-        }
+      if (!error) {
+        const mapped = (data || []).map(mapSupabaseEntry);
+        res.json({ success: true, library: mapped, entries: mapped });
+        return;
+      }
+      if (!error.message?.includes('schema cache') && !isNetworkOrDnsError(error)) {
         throw error;
       }
-      const mapped = (data || []).map(mapSupabaseEntry);
-      res.json({ success: true, library: mapped, entries: mapped });
+    }
+
+    if (mongoose.connection.readyState === 1) {
+      const query: Record<string, unknown> = { userId };
+      if (status) query.status = status;
+      if (type) query.type = type;
+
+      const entries = await LibraryEntry.find(query).sort({ updatedAt: -1 });
+      res.json({ success: true, library: entries, entries });
       return;
     }
 
-    if (mongoose.connection.readyState !== 1) {
-      res.json({ success: true, library: [], entries: [] });
-      return;
-    }
-
-    const query: Record<string, unknown> = { userId };
-    if (status) query.status = status;
-    if (type) query.type = type;
-
-    const entries = await LibraryEntry.find(query).sort({ updatedAt: -1 });
-    res.json({ success: true, library: entries, entries });
+    const localEntries = getLocalLibrary(
+      userId,
+      status ? String(status) : undefined,
+      type ? String(type) : undefined
+    );
+    res.json({ success: true, library: localEntries, entries: localEntries });
   } catch (err) {
     console.error(err);
     res.status(500).json({ success: false, message: 'Failed to fetch library.' });
@@ -97,18 +106,34 @@ export const addToLibrary = async (req: AuthRequest, res: Response): Promise<voi
         .select()
         .single();
 
-      if (error) throw error;
-      res.json({ success: true, message: 'Added to library.', entry: mapSupabaseEntry(data) });
+      if (!error && data) {
+        res.json({ success: true, message: 'Added to library.', entry: mapSupabaseEntry(data) });
+        return;
+      }
+      if (error && !error.message?.includes('schema cache') && !isNetworkOrDnsError(error)) {
+        throw error;
+      }
+    }
+
+    if (mongoose.connection.readyState === 1) {
+      const entry = await LibraryEntry.findOneAndUpdate(
+        { userId, externalId, source },
+        { userId, externalId, source, type, status, title, posterPath: posterPath || '' },
+        { upsert: true, new: true, setDefaultsOnInsert: true }
+      );
+      res.json({ success: true, message: 'Added to library.', entry });
       return;
     }
 
-    const entry = await LibraryEntry.findOneAndUpdate(
-      { userId, externalId, source },
-      { userId, externalId, source, type, status, title, posterPath: posterPath || '' },
-      { upsert: true, new: true, setDefaultsOnInsert: true }
-    );
-
-    res.json({ success: true, message: 'Added to library.', entry });
+    const localEntry = upsertLocalLibrary(userId, {
+      externalId: String(externalId),
+      source,
+      type,
+      status,
+      title,
+      posterPath: posterPath || '',
+    });
+    res.json({ success: true, message: 'Added to library.', entry: localEntry });
   } catch (err) {
     console.error(err);
     res.status(500).json({ success: false, message: 'Failed to add to library.' });
@@ -117,7 +142,7 @@ export const addToLibrary = async (req: AuthRequest, res: Response): Promise<voi
 
 export const updateLibraryEntry = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
-    const { id } = req.params;
+    const id = String(req.params.id);
     const userId = String((req.user as any).id || (req.user as any)._id);
     const updates = req.body as Partial<ILibraryEntry> & { notes?: string };
 
@@ -136,26 +161,41 @@ export const updateLibraryEntry = async (req: AuthRequest, res: Response): Promi
         .select()
         .single();
 
-      if (error || !data) {
+      if (!error && data) {
+        res.json({ success: true, entry: mapSupabaseEntry(data) });
+        return;
+      }
+      if (error && !error.message?.includes('schema cache') && !isNetworkOrDnsError(error)) {
         res.status(404).json({ success: false, message: 'Library entry not found.' });
         return;
       }
-      res.json({ success: true, entry: mapSupabaseEntry(data) });
+    }
+
+    if (mongoose.connection.readyState === 1) {
+      const entry = await LibraryEntry.findOneAndUpdate(
+        { _id: id, userId },
+        updates,
+        { new: true }
+      );
+      if (!entry) {
+        res.status(404).json({ success: false, message: 'Library entry not found.' });
+        return;
+      }
+      res.json({ success: true, entry });
       return;
     }
 
-    const entry = await LibraryEntry.findOneAndUpdate(
-      { _id: id, userId },
-      updates,
-      { new: true }
-    );
-
-    if (!entry) {
+    const updated = updateLocalLibrary(userId, id, {
+      status: updates.status,
+      userRating: updates.userRating ?? undefined,
+      notes: updates.notes,
+      watchedEpisodes: updates.watchedEpisodes,
+    });
+    if (!updated) {
       res.status(404).json({ success: false, message: 'Library entry not found.' });
       return;
     }
-
-    res.json({ success: true, entry });
+    res.json({ success: true, entry: updated });
   } catch (err) {
     console.error(err);
     res.status(500).json({ success: false, message: 'Failed to update library entry.' });
@@ -164,7 +204,7 @@ export const updateLibraryEntry = async (req: AuthRequest, res: Response): Promi
 
 export const removeFromLibrary = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
-    const { id } = req.params;
+    const id = String(req.params.id);
     const userId = String((req.user as any).id || (req.user as any)._id);
 
     if (supabase) {
@@ -176,7 +216,19 @@ export const removeFromLibrary = async (req: AuthRequest, res: Response): Promis
         .select()
         .single();
 
-      if (error || !data) {
+      if (!error && data) {
+        res.json({ success: true, message: 'Removed from library.' });
+        return;
+      }
+      if (error && !error.message?.includes('schema cache') && !isNetworkOrDnsError(error)) {
+        res.status(404).json({ success: false, message: 'Library entry not found.' });
+        return;
+      }
+    }
+
+    if (mongoose.connection.readyState === 1) {
+      const deleted = await LibraryEntry.findOneAndDelete({ _id: id, userId });
+      if (!deleted) {
         res.status(404).json({ success: false, message: 'Library entry not found.' });
         return;
       }
@@ -184,12 +236,11 @@ export const removeFromLibrary = async (req: AuthRequest, res: Response): Promis
       return;
     }
 
-    const deleted = await LibraryEntry.findOneAndDelete({ _id: id, userId });
-    if (!deleted) {
+    const ok = deleteLocalLibrary(userId, id);
+    if (!ok) {
       res.status(404).json({ success: false, message: 'Library entry not found.' });
       return;
     }
-
     res.json({ success: true, message: 'Removed from library.' });
   } catch (err) {
     console.error(err);
@@ -199,7 +250,7 @@ export const removeFromLibrary = async (req: AuthRequest, res: Response): Promis
 
 export const markEpisodeWatched = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
-    const { id } = req.params;
+    const id = String(req.params.id);
     const userId = String((req.user as any).id || (req.user as any)._id);
     const { episodeNumber } = req.body;
 
@@ -211,41 +262,51 @@ export const markEpisodeWatched = async (req: AuthRequest, res: Response): Promi
         .eq('user_id', userId)
         .single();
 
-      if (fetchErr || !existing) {
+      if (!fetchErr && existing) {
+        const episodes: number[] = existing.watched_episodes || [];
+        if (!episodes.includes(episodeNumber)) {
+          episodes.push(episodeNumber);
+        }
+
+        const { data: updated, error: updateErr } = await supabase
+          .from('library_entries')
+          .update({ watched_episodes: episodes, updated_at: new Date().toISOString() })
+          .eq('id', id)
+          .eq('user_id', userId)
+          .select()
+          .single();
+
+        if (!updateErr && updated) {
+          res.json({ success: true, entry: mapSupabaseEntry(updated) });
+          return;
+        }
+      }
+      if (fetchErr && !fetchErr.message?.includes('schema cache') && !isNetworkOrDnsError(fetchErr)) {
         res.status(404).json({ success: false, message: 'Library entry not found.' });
         return;
       }
+    }
 
-      const episodes: number[] = existing.watched_episodes || [];
-      if (!episodes.includes(episodeNumber)) {
-        episodes.push(episodeNumber);
+    if (mongoose.connection.readyState === 1) {
+      const entry = await LibraryEntry.findOne({ _id: id, userId });
+      if (!entry) {
+        res.status(404).json({ success: false, message: 'Library entry not found.' });
+        return;
       }
-
-      const { data: updated, error: updateErr } = await supabase
-        .from('library_entries')
-        .update({ watched_episodes: episodes, updated_at: new Date().toISOString() })
-        .eq('id', id)
-        .eq('user_id', userId)
-        .select()
-        .single();
-
-      if (updateErr) throw updateErr;
-      res.json({ success: true, entry: mapSupabaseEntry(updated) });
+      if (!entry.watchedEpisodes.includes(episodeNumber)) {
+        entry.watchedEpisodes.push(episodeNumber);
+        await entry.save();
+      }
+      res.json({ success: true, entry });
       return;
     }
 
-    const entry = await LibraryEntry.findOne({ _id: id, userId });
-    if (!entry) {
+    const updated = markLocalEpisode(userId, id, Number(episodeNumber));
+    if (!updated) {
       res.status(404).json({ success: false, message: 'Library entry not found.' });
       return;
     }
-
-    if (!entry.watchedEpisodes.includes(episodeNumber)) {
-      entry.watchedEpisodes.push(episodeNumber);
-      await entry.save();
-    }
-
-    res.json({ success: true, entry });
+    res.json({ success: true, entry: updated });
   } catch (err) {
     console.error(err);
     res.status(500).json({ success: false, message: 'Failed to mark episode.' });

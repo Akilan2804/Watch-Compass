@@ -105,10 +105,14 @@ export default function Finder() {
   const [searchResults, setSearchResults] = useState<NormalizedTitle[] | null>(null);
   const [isSearching, setIsSearching] = useState(false);
   const [loading, setLoading] = useState(false);
-  // Persist random pick across navigation until the user changes any filter
+  const randomPickStorageKey = user
+    ? `wc_last_random_pick_${user.email?.toLowerCase() || user.id}`
+    : 'wc_last_random_pick_guest';
+
+  // Persist random pick per user across navigation until the user changes any filter
   const [rolledTitle, setRolledTitle] = useState<NormalizedTitle | null>(() => {
     try {
-      const saved = sessionStorage.getItem('wc_last_random_pick');
+      const saved = sessionStorage.getItem(randomPickStorageKey);
       return saved ? JSON.parse(saved) : null;
     } catch {
       return null;
@@ -145,9 +149,9 @@ export default function Finder() {
     }
     setRolledTitle(null);
     try {
-      sessionStorage.removeItem('wc_last_random_pick');
+      sessionStorage.removeItem(randomPickStorageKey);
     } catch {}
-  }, [type, selectedGenres, minRating, selectedProvider, yearFilter, searchQuery]);
+  }, [type, selectedGenres, minRating, selectedProvider, yearFilter, searchQuery, randomPickStorageKey]);
 
   // Search when filters change
   useEffect(() => {
@@ -256,7 +260,7 @@ export default function Finder() {
       const chosen = pool[Math.floor(Math.random() * pool.length)];
       setRolledTitle(chosen);
       try {
-        sessionStorage.setItem('wc_last_random_pick', JSON.stringify(chosen));
+        sessionStorage.setItem(randomPickStorageKey, JSON.stringify(chosen));
       } catch {}
       setIsRolling(false);
     }, 1250);
@@ -559,8 +563,8 @@ export default function Finder() {
                   <option value="2023">2023</option>
                   <option value="2022">2022</option>
                   <option value="2020">2020</option>
-                  <option value="2010">2010s</option>
-                  <option value="2000">2000s</option>
+                  <option value="2010s">2010s</option>
+                  <option value="2000s">2000s</option>
                 </select>
               </div>
 
@@ -611,7 +615,7 @@ export default function Finder() {
                 onClick={() => {
                   setRolledTitle(null);
                   try {
-                    sessionStorage.removeItem('wc_last_random_pick');
+                    sessionStorage.removeItem(randomPickStorageKey);
                   } catch {}
                 }}
                 title="Dismiss random pick"

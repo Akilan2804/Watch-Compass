@@ -109,3 +109,159 @@ export function isNetworkOrDnsError(err: unknown): boolean {
       : `${(err as any)?.message || ''} ${(err as any)?.cause?.message || ''} ${(err as any)?.cause?.code || ''} ${(err as any)?.code || ''}`;
   return /fetch failed|enotfound|econnrefused|econnreset|etimedout|network|dns/i.test(msg);
 }
+
+// ── Per-User Isolated Fallback Library Store ─────────────────────────────
+export interface LocalLibraryRecord {
+  _id: string;
+  id: string;
+  userId: string;
+  externalId: string;
+  source: string;
+  type: string;
+  status: string;
+  title: string;
+  posterPath: string;
+  userRating?: number;
+  notes: string;
+  watchedEpisodes: number[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+const LIBRARY_FILE = path.join(process.cwd(), '.data', 'library.json');
+const libraryStore = new Map<string, LocalLibraryRecord[]>();
+let libraryHydrated = false;
+
+function hydrateLibrary(): void {
+  if (libraryHydrated) return;
+  libraryHydrated = true;
+  try {
+    if (!fs.existsSync(LIBRARY_FILE)) return;
+    const raw = fs.readFileSync(LIBRARY_FILE, 'utf8');
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === 'object') {
+      for (const [uid, items] of Object.entries(parsed)) {
+        if (Array.isArray(items)) {
+          libraryStore.set(uid, items as LocalLibraryRecord[]);
+        }
+      }
+    }
+  } catch {
+    // Non-fatal
+  }
+}
+
+function persistLibrary(): void {
+  try {
+    const dir = path.dirname(LIBRARY_FILE);
+    if (!fs.existsSync(dir)) {
+      fs.mkdirSync(dir, { recursive: true });
+    }
+    const obj: Record<string, LocalLibraryRecord[]> = {};
+    for (const [uid, items] of libraryStore.entries()) {
+      obj[uid] = items;
+    }
+    fs.writeFileSync(LIBRARY_FILE, JSON.stringify(obj, null, 2));
+  } catch {
+    // Non-fatal
+  }
+}
+
+export function getLocalLibrary(userId: string, status?: string, type?: string): LocalLibraryRecord[] {
+  hydrateLibrary();
+  let items = libraryStore.get(userId) || [];
+  if (status) items = items.filter((e) => e.status === status);
+  if (type) items = items.filter((e) => e.type === type);
+  return items;
+}
+
+export function upsertLocalLibrary(
+  userId: string,
+  payload: { externalId: string; source: string; type: string; status: string; title: string; posterPath?: string }
+): LocalLibraryRecord {
+  hydrateLibrary();
+  const items = [...(libraryStore.get(userId) || [])];
+  const now = new Date().toISOString();
+  const idx = items.findIndex(
+    (e) => e.externalId === String(payload.externalId) && e.source === payload.source
+  );
+  if (idx >= 0) {
+    items[idx] = {
+      ...items[idx],
+      status: payload.status,
+      title: payload.title,
+      posterPath: payload.posterPath || items[idx].posterPath,
+      updatedAt: now,
+    };
+    libraryStore.set(userId, items);
+    persistLibrary();
+    return items[idx];
+  }
+
+  const entryId = crypto.randomUUID();
+  const created: LocalLibraryRecord = {
+    _id: entryId,
+    id: entryId,
+    userId,
+    externalId: String(payload.externalId),
+    source: payload.source,
+    type: payload.type,
+    status: payload.status,
+    title: payload.title,
+    posterPath: payload.posterPath || '',
+    notes: '',
+    watchedEpisodes: [],
+    createdAt: now,
+    updatedAt: now,
+  };
+  items.unshift(created);
+  libraryStore.set(userId, items);
+  persistLibrary();
+  return created;
+}
+
+export function updateLocalLibrary(
+  userId: string,
+  entryId: string,
+  updates: { status?: string; userRating?: number; notes?: string; watchedEpisodes?: number[] }
+): LocalLibraryRecord | null {
+  hydrateLibrary();
+  const items = [...(libraryStore.get(userId) || [])];
+  const idx = items.findIndex((e) => e.id === entryId || e._id === entryId || e.externalId === entryId);
+  if (idx < 0) return null;
+  items[idx] = {
+    ...items[idx],
+    ...updates,
+    updatedAt: new Date().toISOString(),
+  };
+  libraryStore.set(userId, items);
+  persistLibrary();
+  return items[idx];
+}
+
+export function deleteLocalLibrary(userId: string, entryId: string): boolean {
+  hydrateLibrary();
+  const items = libraryStore.get(userId) || [];
+  const next = items.filter((e) => e.id !== entryId && e._id !== entryId && e.externalId !== entryId);
+  if (next.length === items.length) return false;
+  libraryStore.set(userId, next);
+  persistLibrary();
+  return true;
+}
+
+export function markLocalEpisode(userId: string, entryId: string, episodeNumber: number): LocalLibraryRecord | null {
+  hydrateLibrary();
+  const items = [...(libraryStore.get(userId) || [])];
+  const idx = items.findIndex((e) => e.id === entryId || e._id === entryId);
+  if (idx < 0) return null;
+  const eps = [...(items[idx].watchedEpisodes || [])];
+  if (!eps.includes(episodeNumber)) eps.push(episodeNumber);
+  items[idx] = {
+    ...items[idx],
+    watchedEpisodes: eps,
+    updatedAt: new Date().toISOString(),
+  };
+  libraryStore.set(userId, items);
+  persistLibrary();
+  return items[idx];
+}

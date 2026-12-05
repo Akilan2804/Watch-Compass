@@ -7,16 +7,60 @@ import { normalizeTMDBSearchResult, normalizeAnilist } from '../services/normali
 const universeCache = new NodeCache({ stdTTL: 86400 });
 
 // Mood → filter map
-const MOOD_FILTERS: Record<string, { genres: string[]; tmdbGenreIds: string; anilistGenres: string[]; minRating: number; maxRuntime?: number }> = {
-  dark_thriller: { genres: ['Thriller', 'Crime', 'Mystery'], tmdbGenreIds: '53,80,9648', anilistGenres: ['Thriller', 'Mystery', 'Psychological'], minRating: 7 },
-  feel_good: { genres: ['Comedy', 'Romance', 'Family'], tmdbGenreIds: '35,10749,10751', anilistGenres: ['Comedy', 'Slice of Life', 'Romance'], minRating: 6.5 },
-  mind_bending: { genres: ['Sci-Fi', 'Mystery', 'Fantasy'], tmdbGenreIds: '878,9648,14', anilistGenres: ['Sci-Fi', 'Psychological', 'Mystery'], minRating: 7 },
-  short_funny: { genres: ['Comedy', 'Animation'], tmdbGenreIds: '35,16', anilistGenres: ['Comedy'], minRating: 6, maxRuntime: 100 },
-  action_packed: { genres: ['Action', 'Adventure'], tmdbGenreIds: '28,12', anilistGenres: ['Action', 'Adventure'], minRating: 6.5 },
-  heartwarming: { genres: ['Drama', 'Romance', 'Family'], tmdbGenreIds: '18,10749,10751', anilistGenres: ['Drama', 'Romance', 'Slice of Life'], minRating: 7 },
-  scary: { genres: ['Horror', 'Thriller'], tmdbGenreIds: '27,53', anilistGenres: ['Horror', 'Thriller'], minRating: 6 },
-  epic_fantasy: { genres: ['Fantasy', 'Adventure', 'Sci-Fi'], tmdbGenreIds: '14,12,878', anilistGenres: ['Fantasy', 'Adventure', 'Action'], minRating: 7 },
+const MOOD_FILTERS: Record<string, { genres: string[]; tmdbGenreIds: string; tvGenreIds: string; anilistGenres: string[]; minRating: number; maxRuntime?: number }> = {
+  dark_thriller: { genres: ['Thriller', 'Crime', 'Mystery'], tmdbGenreIds: '53,80,9648', tvGenreIds: '80|9648', anilistGenres: ['Thriller', 'Mystery', 'Psychological'], minRating: 7 },
+  feel_good: { genres: ['Comedy', 'Romance', 'Family'], tmdbGenreIds: '35,10749,10751', tvGenreIds: '35|10751', anilistGenres: ['Comedy', 'Slice of Life', 'Romance'], minRating: 6.5 },
+  mind_bending: { genres: ['Sci-Fi', 'Mystery', 'Fantasy'], tmdbGenreIds: '878,9648,14', tvGenreIds: '10765,9648', anilistGenres: ['Sci-Fi', 'Psychological', 'Mystery'], minRating: 7 },
+  short_funny: { genres: ['Comedy', 'Animation'], tmdbGenreIds: '35,16', tvGenreIds: '35', anilistGenres: ['Comedy'], minRating: 6, maxRuntime: 100 },
+  action_packed: { genres: ['Action', 'Adventure'], tmdbGenreIds: '28,12', tvGenreIds: '10759', anilistGenres: ['Action', 'Adventure'], minRating: 6.5 },
+  heartwarming: { genres: ['Drama', 'Romance', 'Family'], tmdbGenreIds: '18,10749,10751', tvGenreIds: '18|10751', anilistGenres: ['Drama', 'Romance', 'Slice of Life'], minRating: 7 },
+  scary: { genres: ['Horror', 'Thriller'], tmdbGenreIds: '27,53', tvGenreIds: '9648|10765', anilistGenres: ['Horror', 'Thriller'], minRating: 6 },
+  epic_fantasy: { genres: ['Fantasy', 'Adventure', 'Sci-Fi'], tmdbGenreIds: '14,12,878', tvGenreIds: '10765,10759', anilistGenres: ['Fantasy', 'Adventure', 'Action'], minRating: 7 },
 };
+
+const MOVIE_TO_TV_GENRE_ID: Record<string, string> = {
+  '28': '10759',
+  '12': '10759',
+  '878': '10765',
+  '14': '10765',
+  '10749': '9840',
+  '53': '9648',
+  '27': '9648',
+  '10752': '10768',
+};
+
+const TMDB_ID_TO_ANILIST_GENRE: Record<string, string> = {
+  '28': 'Action',
+  '12': 'Adventure',
+  '16': 'Comedy',
+  '35': 'Comedy',
+  '80': 'Thriller',
+  '99': 'Slice of Life',
+  '18': 'Drama',
+  '10751': 'Slice of Life',
+  '14': 'Fantasy',
+  '36': 'Drama',
+  '27': 'Horror',
+  '10402': 'Music',
+  '9648': 'Mystery',
+  '10749': 'Romance',
+  '878': 'Sci-Fi',
+  '53': 'Thriller',
+  '10752': 'Action',
+  '37': 'Adventure',
+};
+
+function mapGenresForMediaType(genreParam: string | undefined, type: string | undefined): string | undefined {
+  if (!genreParam) return undefined;
+  const parts = genreParam.split(',').map((s) => s.trim()).filter(Boolean);
+  if (type === 'anime') {
+    return Array.from(new Set(parts.map((g) => TMDB_ID_TO_ANILIST_GENRE[g] || g))).join(',');
+  }
+  if (type === 'series') {
+    return Array.from(new Set(parts.map((g) => MOVIE_TO_TV_GENRE_ID[g] || g))).join(',');
+  }
+  return parts.join(',');
+}
 
 // Runtime ranges (minutes)
 const RUNTIME: Record<string, { min?: number; max?: number }> = {
@@ -85,9 +129,11 @@ export const preferenceFinder = async (req: Request, res: Response): Promise<voi
       max: 'Max (HBO)',
     };
 
+    const mappedGenre = mapGenresForMediaType(genre, type);
+
     // If anime type, use AniList
     if (type === 'anime') {
-      const anilistGenres = genre ? genre.split(',') : [];
+      const anilistGenres = mappedGenre ? mappedGenre.split(',') : [];
       const data = await discoverAnilist({
         genres: anilistGenres.length ? anilistGenres : undefined,
         minScore: minRatingNum ? Math.round(minRatingNum * 10) : undefined,
@@ -99,6 +145,22 @@ export const preferenceFinder = async (req: Request, res: Response): Promise<voi
       });
 
       let results = ((data as any)?.Page?.media || []).map(normalizeAnilist);
+
+      // If strict multi-genre AND returned too few anime, widen to primary genre
+      if (results.length < 5 && anilistGenres.length > 1) {
+        try {
+          const wider = await discoverAnilist({
+            genres: [anilistGenres[0]],
+            minScore: minRatingNum ? Math.round(minRatingNum * 10) : undefined,
+            year: yFrom ? parseInt(yFrom) : undefined,
+            sort: anilistSort[sort] || ['POPULARITY_DESC'],
+            page: pageNum,
+            durationGreater: runtimeRange.min,
+            durationLesser: runtimeRange.max ? runtimeRange.max / 60 : undefined,
+          });
+          results = [...results, ...(((wider as any)?.Page?.media || []).map(normalizeAnilist))];
+        } catch {}
+      }
 
       // If fewer than 20 results, fetch next page to ensure 20 recommendations
       if (results.length < 20) {
@@ -134,9 +196,10 @@ export const preferenceFinder = async (req: Request, res: Response): Promise<voi
 
     // Movie or Series → TMDB
     const mediaType = type === 'series' ? 'tv' : 'movie';
-    const data = await discoverTMDB({
+    let effectiveGenres = mappedGenre || undefined;
+    let data = await discoverTMDB({
       mediaType,
-      genres: genre || undefined,
+      genres: effectiveGenres,
       minRating: minRatingNum || undefined,
       lang: lang || undefined,
       yearFrom: yFrom || undefined,
@@ -148,33 +211,55 @@ export const preferenceFinder = async (req: Request, res: Response): Promise<voi
       page: pageNum,
     });
 
-    let results = (data.results || [])
-      .map(normalizeTMDBSearchResult)
-      .filter(Boolean)
-      // Strict cross-category guard: drop any item that is not the requested media type
-      .filter((item: any) => {
-        if (mediaType === 'movie') {
-          // Exclude TV series and anime from movie results
-          return item.type === 'movie';
-        }
-        if (mediaType === 'tv') {
-          // Exclude movies and anime from TV series results
-          // Anime heuristic: Japanese-language Animation OR known anime genre IDs
-          if (item.type !== 'series') return false;
-          // Filter out Japanese animated series (anime) unless user requested Animation genre
-          const isJaAnimated = item.language === 'ja' && item.genres.includes('Animation');
-          if (isJaAnimated && !genre?.includes('16')) return false;
+    const filterStrictType = (rawItems: any[]) =>
+      rawItems
+        .map(normalizeTMDBSearchResult)
+        .filter(Boolean)
+        .filter((item: any) => {
+          if (mediaType === 'movie') return item.type === 'movie';
+          if (mediaType === 'tv') {
+            if (item.type !== 'series') return false;
+            const isJaAnimated = item.language === 'ja' && item.genres.includes('Animation');
+            if (isJaAnimated && !effectiveGenres?.includes('16')) return false;
+            return true;
+          }
           return true;
+        });
+
+    let results = filterStrictType(data.results || []);
+
+    // If comma-separated AND genres returned too few titles, broaden to OR (|) so recommendations stay rich
+    if (results.length < 5 && effectiveGenres && effectiveGenres.includes(',')) {
+      try {
+        const orGenres = effectiveGenres.replace(/,/g, '|');
+        const orData = await discoverTMDB({
+          mediaType,
+          genres: orGenres,
+          minRating: minRatingNum || undefined,
+          lang: lang || undefined,
+          yearFrom: yFrom || undefined,
+          yearTo: yTo || undefined,
+          runtimeMin: runtimeRange.min,
+          runtimeMax: runtimeRange.max,
+          sortBy: tmdbSort[sort] || 'popularity.desc',
+          provider: provider || undefined,
+          page: pageNum,
+        });
+        const orResults = filterStrictType(orData.results || []);
+        if (orResults.length > results.length) {
+          effectiveGenres = orGenres;
+          data = orData;
+          results = orResults;
         }
-        return true;
-      });
+      } catch {}
+    }
 
     // If fewer than 20 items returned from TMDB, fetch page 2 so user consistently gets 20 recommendations
     if (results.length < 20 && (data.total_pages || 1) > pageNum) {
       try {
         const data2 = await discoverTMDB({
           mediaType,
-          genres: genre || undefined,
+          genres: effectiveGenres,
           minRating: minRatingNum || undefined,
           lang: lang || undefined,
           yearFrom: yFrom || undefined,
@@ -185,19 +270,7 @@ export const preferenceFinder = async (req: Request, res: Response): Promise<voi
           provider: provider || undefined,
           page: pageNum + 1,
         });
-        const more = (data2.results || [])
-          .map(normalizeTMDBSearchResult)
-          .filter(Boolean)
-          .filter((item: any) => {
-            if (mediaType === 'movie') return item.type === 'movie';
-            if (mediaType === 'tv') {
-              if (item.type !== 'series') return false;
-              const isJaAnimated = item.language === 'ja' && item.genres.includes('Animation');
-              if (isJaAnimated && !genre?.includes('16')) return false;
-              return true;
-            }
-            return true;
-          });
+        const more = filterStrictType(data2.results || []);
         results = [...results, ...more];
       } catch {}
     }
@@ -249,7 +322,7 @@ export const moodDiscover = async (req: Request, res: Response): Promise<void> =
       }),
       discoverTMDB({
         mediaType: 'tv',
-        genres: moodConfig.tmdbGenreIds,
+        genres: moodConfig.tvGenreIds,
         minRating: moodConfig.minRating,
         sortBy: 'popularity.desc',
         page,

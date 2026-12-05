@@ -42,8 +42,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   const logout = async () => {
-    await authAPI.logout();
-    setUser(null);
+    try {
+      await authAPI.logout();
+    } finally {
+      try {
+        localStorage.removeItem('wc_my_list');
+        sessionStorage.removeItem('wc_last_random_pick');
+      } catch {}
+      setUser(null);
+    }
   };
 
   return (

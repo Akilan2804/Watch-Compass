@@ -1,11 +1,15 @@
 /**
- * useMyList — localStorage-backed "My List" hook.
- * Works without login. Persists across sessions.
+ * useMyList — Account-isolated "My List" hook.
+ * Strictly scopes localStorage per authenticated user (email/id) and syncs
+ * within the same tab + across tabs, plus syncs with backend /api/library when logged in.
  */
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
+import { libraryAPI } from '../services/api';
+import { useAuth } from './useAuth';
 import type { NormalizedTitle } from '../types';
 
-const STORAGE_KEY = 'wc_my_list';
+const LEGACY_SHARED_KEY = 'wc_my_list';
+const SYNC_EVENT = 'wc_mylist_changed';
 
 export type MyListStatus = 'plan_to_watch' | 'watching' | 'completed' | 'favourite';
 
@@ -23,87 +27,201 @@ export interface MyListItem {
   addedAt: string;
 }
 
-function readList(): MyListItem[] {
+function getStorageKey(user: { id?: string; email?: string } | null): string {
+  if (!user) return 'wc_my_list_guest';
+  const ident = user.email?.trim().toLowerCase() || user.id || 'guest';
+  return `wc_my_list_${ident}`;
+}
+
+function readList(key: string): MyListItem[] {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = localStorage.getItem(key);
     return raw ? JSON.parse(raw) : [];
   } catch {
     return [];
   }
 }
 
-function writeList(items: MyListItem[]) {
+function writeList(key: string, items: MyListItem[]) {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(items));
+    localStorage.setItem(key, JSON.stringify(items));
+    window.dispatchEvent(new CustomEvent(SYNC_EVENT, { detail: key }));
   } catch {
     // quota exceeded – ignore
   }
 }
 
 export function useMyList() {
-  const [list, setList] = useState<MyListItem[]>(() => readList());
+  const { user } = useAuth();
+  const storageKey = getStorageKey(user);
+  const storageKeyRef = useRef(storageKey);
+  storageKeyRef.current = storageKey;
 
-  // Sync state → storage whenever list changes
+  const [list, setList] = useState<MyListItem[]>(() => readList(storageKey));
+
+  // Clear legacy un-scoped shared key once so old items never leak between accounts
   useEffect(() => {
-    writeList(list);
-  }, [list]);
+    try {
+      localStorage.removeItem(LEGACY_SHARED_KEY);
+    } catch {}
+  }, []);
 
-  // Listen for changes from other tabs
+  // Switch immediately to the active user's isolated list on login / logout / account change
+  useEffect(() => {
+    setList(readList(storageKey));
+
+    if (!user) return;
+
+    let cancelled = false;
+    libraryAPI
+      .getAll()
+      .then((res) => {
+        if (cancelled) return;
+        const remoteEntries: any[] = res.data?.entries || [];
+        if (remoteEntries.length === 0) return;
+
+        setList((prev) => {
+          const map = new Map<string, MyListItem>();
+          for (const item of prev) {
+            map.set(String(item.externalId), item);
+          }
+          for (const e of remoteEntries) {
+            const extId = String(e.externalId);
+            if (!map.has(extId)) {
+              const rawStatus = String(e.status || 'watching');
+              const status: MyListStatus =
+                rawStatus === 'completed' || rawStatus === 'favourite' || rawStatus === 'watching'
+                  ? rawStatus
+                  : 'watching';
+              map.set(extId, {
+                id: String(e._id || e.id || `${e.source}-${extId}`),
+                externalId: extId,
+                source: String(e.source || 'tmdb'),
+                type: (e.type as MyListItem['type']) || 'movie',
+                title: String(e.title || ''),
+                posterPath: String(e.posterPath || ''),
+                rating: 0,
+                year: null,
+                genres: [],
+                status,
+                addedAt: e.createdAt || new Date().toISOString(),
+              });
+            }
+          }
+          const merged = Array.from(map.values());
+          writeList(storageKey, merged);
+          return merged;
+        });
+      })
+      .catch(() => {
+        // Offline or backend unavailable — isolated per-user localStorage still active
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [storageKey, user]);
+
+  // Listen for changes from other components in the same tab AND other tabs
   useEffect(() => {
     const onStorage = (e: StorageEvent) => {
-      if (e.key === STORAGE_KEY) {
-        setList(readList());
+      if (e.key === storageKey) {
+        setList(readList(storageKey));
+      }
+    };
+    const onLocalSync = (e: Event) => {
+      const detailKey = (e as CustomEvent<string>).detail;
+      if (detailKey === storageKey) {
+        setList(readList(storageKey));
       }
     };
     window.addEventListener('storage', onStorage);
-    return () => window.removeEventListener('storage', onStorage);
-  }, []);
+    window.addEventListener(SYNC_EVENT, onLocalSync);
+    return () => {
+      window.removeEventListener('storage', onStorage);
+      window.removeEventListener(SYNC_EVENT, onLocalSync);
+    };
+  }, [storageKey]);
 
   const isInList = useCallback(
-    (externalId: string) => list.some((item) => item.externalId === externalId),
+    (externalId: string) => list.some((item) => item.externalId === String(externalId)),
     [list]
   );
 
   const getStatus = useCallback(
     (externalId: string): MyListStatus | null =>
-      list.find((item) => item.externalId === externalId)?.status ?? null,
+      list.find((item) => item.externalId === String(externalId))?.status ?? null,
     [list]
   );
 
-  const addToList = useCallback((title: NormalizedTitle, status: MyListStatus = 'watching') => {
-    setList((prev) => {
-      // If already exists, update its status
-      if (prev.some((item) => item.externalId === title.externalId)) {
-        return prev.map((item) =>
-          item.externalId === title.externalId ? { ...item, status } : item
-        );
+  const addToList = useCallback(
+    (title: NormalizedTitle, status: MyListStatus = 'watching') => {
+      const key = storageKeyRef.current;
+      const current = readList(key);
+      const extId = String(title.externalId);
+      let next: MyListItem[];
+      if (current.some((item) => item.externalId === extId)) {
+        next = current.map((item) => (item.externalId === extId ? { ...item, status } : item));
+      } else {
+        const newItem: MyListItem = {
+          id: title.id,
+          externalId: extId,
+          source: title.source,
+          type: title.type,
+          title: title.title,
+          posterPath: title.posterPath,
+          rating: title.rating,
+          year: title.year,
+          genres: title.genres,
+          status,
+          addedAt: new Date().toISOString(),
+        };
+        next = [newItem, ...current];
       }
-      const newItem: MyListItem = {
-        id: title.id,
-        externalId: title.externalId,
-        source: title.source,
-        type: title.type,
-        title: title.title,
-        posterPath: title.posterPath,
-        rating: title.rating,
-        year: title.year,
-        genres: title.genres,
-        status,
-        addedAt: new Date().toISOString(),
-      };
-      return [newItem, ...prev];
-    });
-  }, []);
+      writeList(key, next);
+      setList(next);
+
+      if (user) {
+        libraryAPI
+          .add({
+            externalId: extId,
+            source: title.source,
+            type: title.type,
+            status,
+            title: title.title,
+            posterPath: title.posterPath,
+          })
+          .catch(() => {});
+      }
+    },
+    [user]
+  );
 
   const updateStatus = useCallback((externalId: string, status: MyListStatus) => {
-    setList((prev) =>
-      prev.map((item) => (item.externalId === externalId ? { ...item, status } : item))
-    );
+    const key = storageKeyRef.current;
+    const extId = String(externalId);
+    const current = readList(key);
+    const next = current.map((item) => (item.externalId === extId ? { ...item, status } : item));
+    writeList(key, next);
+    setList(next);
   }, []);
 
-  const removeFromList = useCallback((externalId: string) => {
-    setList((prev) => prev.filter((item) => item.externalId !== externalId));
-  }, []);
+  const removeFromList = useCallback(
+    (externalId: string) => {
+      const key = storageKeyRef.current;
+      const extId = String(externalId);
+      const current = readList(key);
+      const target = current.find((item) => item.externalId === extId);
+      const next = current.filter((item) => item.externalId !== extId);
+      writeList(key, next);
+      setList(next);
+
+      if (user && target?.id) {
+        libraryAPI.remove(target.id).catch(() => {});
+      }
+    },
+    [user]
+  );
 
   return { list, isInList, getStatus, addToList, updateStatus, removeFromList };
 }

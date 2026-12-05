@@ -48,31 +48,31 @@ const TIER_CONFIGS: Record<ResolvedTier, TierConfig> = {
     label: 'Battery Saver',
     defaultDensity: '10k',
     dprCap: 1.0,
-    heroClipMinW: 62,
-    cutoffMult: 1.05,
-    slicesPerFrame: 6,
-    maxBgPreload: 1000,
-    maxConcurrentImg: 6,
+    heroClipMinW: 999, // Only center focal tile clips -> 1 clip/frame!
+    cutoffMult: 0.98,
+    slicesPerFrame: 5,
+    maxBgPreload: 850,
+    maxConcurrentImg: 5,
   },
   balanced: {
     label: 'Standard',
     defaultDensity: '25k',
-    dprCap: 1.25,
-    heroClipMinW: 44,
-    cutoffMult: 1.15,
-    slicesPerFrame: 10,
-    maxBgPreload: 1800,
-    maxConcurrentImg: 9,
+    dprCap: 1.15,
+    heroClipMinW: 54,
+    cutoffMult: 1.1,
+    slicesPerFrame: 8,
+    maxBgPreload: 1500,
+    maxConcurrentImg: 8,
   },
   ultra: {
     label: 'High Detail',
     defaultDensity: '25k',
-    dprCap: 1.5,
-    heroClipMinW: 36,
-    cutoffMult: 1.22,
-    slicesPerFrame: 14,
-    maxBgPreload: 2400,
-    maxConcurrentImg: 12,
+    dprCap: 1.35,
+    heroClipMinW: 40,
+    cutoffMult: 1.18,
+    slicesPerFrame: 12,
+    maxBgPreload: 2200,
+    maxConcurrentImg: 11,
   },
 };
 
@@ -146,15 +146,15 @@ const DENSITY_PRESETS: Record<DensityKey, DensityPreset> = {
   '50k': { label: '50k', stepX: 7.5, stepY: 10.5, baseW: 5.8, baseH: 8.3 },
 };
 
-// Offscreen sprite atlas packing up to 10,000 unique movie micro-posters in one GPU surface
-const SLOT_W = 24;
-const SLOT_H = 36;
+// Offscreen sprite atlas (1600x2400) fits cleanly in GPU texture cache while holding 10,000 slots
+const SLOT_W = 16;
+const SLOT_H = 24;
 const ATLAS_COLS = 100;
 const ATLAS_ROWS = 100;
 const MAX_ATLAS_SLOTS = ATLAS_COLS * ATLAS_ROWS;
 
-const PAN_MAX_X = 480;
-const PAN_MAX_Y = 360;
+const PAN_MAX_X = 320;
+const PAN_MAX_Y = 240;
 
 // Precomputed palette avoids 30,000+ template-string allocations when painting background rows
 const BG_PALETTE = Array.from({ length: 18 }, (_, i) => `hsl(${i * 20}, 24%, 19%)`);
@@ -546,7 +546,7 @@ function VoronoiFinderInner({
       bgPaintRowRef.current = 0;
     }
 
-    const bgCtx = bg.getContext('2d');
+    const bgCtx = bg.getContext('2d', { alpha: false });
     if (!bgCtx) return false;
 
     const startRow = bgPaintRowRef.current;
@@ -642,15 +642,30 @@ function VoronoiFinderInner({
 
       const activeTierCfg = tierConfigRef.current;
 
-      // Kick off a new sliced background pass at most every 900ms (or immediately when queue finishes)
+      const dxLens = targetLensRef.current.x - currentLensRef.current.x;
+      const dyLens = targetLensRef.current.y - currentLensRef.current.y;
+      const lensMoving = Math.abs(dxLens) > 0.25 || Math.abs(dyLens) > 0.25;
+
+      if (lensMoving) {
+        currentLensRef.current.x += dxLens * 0.24;
+        currentLensRef.current.y += dyLens * 0.24;
+        needsDrawRef.current = true;
+      } else {
+        currentLensRef.current.x = targetLensRef.current.x;
+        currentLensRef.current.y = targetLensRef.current.y;
+      }
+
+      // Pause background slice work while user is actively moving/dragging so 100% of frame budget goes to smooth motion
       const queueDone =
         pendingQueueRef.current.length === 0 &&
         priorityQueueRef.current.length === 0 &&
         inFlightCountRef.current === 0;
       if (
+        !lensMoving &&
+        !dragRef.current.active &&
         bgPaintRowRef.current >= grid.rows &&
         bgDirtyRef.current &&
-        (now - lastBgPassAtRef.current > 900 || newAtlasPaintCountRef.current >= 220 || queueDone)
+        (now - lastBgPassAtRef.current > 1500 || newAtlasPaintCountRef.current >= 320 || queueDone)
       ) {
         bgPaintRowRef.current = 0;
         bgDirtyRef.current = false;
@@ -660,21 +675,12 @@ function VoronoiFinderInner({
 
       let moreBgSlices = false;
       if (bgPaintRowRef.current < grid.rows) {
-        moreBgSlices = paintBackgroundSlice(grid);
-        needsDrawRef.current = true;
-      }
-
-      const dxLens = targetLensRef.current.x - currentLensRef.current.x;
-      const dyLens = targetLensRef.current.y - currentLensRef.current.y;
-      const lensMoving = Math.abs(dxLens) > 0.25 || Math.abs(dyLens) > 0.25;
-
-      if (lensMoving) {
-        currentLensRef.current.x += dxLens * 0.22;
-        currentLensRef.current.y += dyLens * 0.22;
-        needsDrawRef.current = true;
-      } else {
-        currentLensRef.current.x = targetLensRef.current.x;
-        currentLensRef.current.y = targetLensRef.current.y;
+        if (!lensMoving && !dragRef.current.active) {
+          moreBgSlices = paintBackgroundSlice(grid);
+          needsDrawRef.current = true;
+        } else {
+          moreBgSlices = true; // Resume cleanly once cursor settles
+        }
       }
 
       const isActiveFrame = lensMoving || dragRef.current.active || needsDrawRef.current;
@@ -693,7 +699,7 @@ function VoronoiFinderInner({
           canvas.height = targetH;
         }
 
-        const ctx = canvas.getContext('2d');
+        const ctx = canvas.getContext('2d', { alpha: false });
         if (ctx) {
           const lx = currentLensRef.current.x;
           const ly = currentLensRef.current.y;
@@ -841,8 +847,8 @@ function VoronoiFinderInner({
               requestPriorityPoster(title);
             }
 
-            // Tier-controlled hero path clipping
-            if (item.w >= heroClipMinW) {
+            // Tier-controlled hero path clipping (center poster always crisp HD)
+            if (isCenter || item.w >= heroClipMinW) {
               let hdImg: HTMLImageElement | null = null;
               if (item.scale >= heroScaleThreshold && title.posterPath) {
                 hdImg = getHdPosterImage(title.posterPath);
@@ -906,13 +912,13 @@ function VoronoiFinderInner({
         }
         prevActiveAt = now;
 
-        if (now - lastTelemetryAt >= 480 && sampleCount > 0) {
+        if (now - lastTelemetryAt >= 380 && sampleCount > 0) {
           const avgFps = Math.max(1, Math.round(fpsSum / sampleCount));
           const avgMs = Math.round((frameMsSum / sampleCount) * 10) / 10;
           setTelemetry({ fps: avgFps, frameMs: avgMs, idle: false });
 
           if (perfModeRef.current === 'auto') {
-            if (avgFps < 30 || avgMs > 24) {
+            if (avgFps < 36 || avgMs > 18) {
               lowFpsStreak += 1;
               if (lowFpsStreak >= 2) {
                 lowFpsStreak = 0;

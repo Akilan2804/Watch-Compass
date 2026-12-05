@@ -278,100 +278,185 @@ export const moodDiscover = async (req: Request, res: Response): Promise<void> =
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-async function runChunkedDiscover(
-  factories: Array<() => Promise<any>>,
-  chunkSize = 22,
-  delayMs = 140
-): Promise<any[]> {
-  const results: any[] = [];
-  for (let i = 0; i < factories.length; i += chunkSize) {
-    const chunk = factories.slice(i, i + chunkSize).map((fn) => fn());
-    const settled = await Promise.allSettled(chunk);
-    for (const s of settled) {
-      if (s.status === 'fulfilled' && s.value) {
-        results.push(s.value);
-      }
-    }
-    if (i + chunkSize < factories.length) {
-      await sleep(delayMs);
-    }
-  }
-  return results;
+const INDUSTRY_CONFIG: Record<string, { lang: string; minVotes: number }> = {
+  hollywood: { lang: 'en', minVotes: 5 },
+  kollywood: { lang: 'ta', minVotes: 0 },
+  bollywood: { lang: 'hi', minVotes: 0 },
+  tollywood: { lang: 'te', minVotes: 0 },
+  mollywood: { lang: 'ml', minVotes: 0 },
+  korean: { lang: 'ko', minVotes: 1 },
+  japanese: { lang: 'ja', minVotes: 1 },
+};
+
+const ERA_RANGES: Record<string, { yearFrom: string; yearTo: string; minYear: number; maxYear: number }> = {
+  '90s': { yearFrom: '1990', yearTo: '1999', minYear: 1990, maxYear: 1999 },
+  '2000s': { yearFrom: '2000', yearTo: '2009', minYear: 2000, maxYear: 2009 },
+  '2010s': { yearFrom: '2010', yearTo: '2019', minYear: 2010, maxYear: 2019 },
+  '2020s': { yearFrom: '2020', yearTo: '2027', minYear: 2020, maxYear: 2027 },
+};
+
+interface UniverseStream {
+  lang: string;
+  minVotes: number;
+  eraKey: string;
+  yearFrom: string;
+  yearTo: string;
+  minYear: number;
+  maxYear: number;
+  startPage: number;
+  endPage: number;
 }
 
-// ──────────────────────────────────────────────────────────
-// GET /api/finder/universe?batch=1|2|3
-// Returns thousands of unique movies for the dense fisheye mosaic
-// ──────────────────────────────────────────────────────────
-export const getUniverse = async (req: Request, res: Response): Promise<void> => {
-  try {
-    const rawBatch = String(req.query.batch || '1');
-    const batch = rawBatch === '3' ? '3' : rawBatch === '2' ? '2' : '1';
-    const cacheKey = `universe_v2_batch_${batch}`;
-    const cached = universeCache.get<any[]>(cacheKey);
-    if (cached) {
-      res.json({ success: true, batch, total: cached.length, results: cached });
-      return;
+async function fetchStream(stream: UniverseStream): Promise<any[]> {
+  const collected: any[] = [];
+  const chunkSize = 8;
+
+  for (let pStart = stream.startPage; pStart <= stream.endPage; pStart += chunkSize) {
+    const pEnd = Math.min(stream.endPage, pStart + chunkSize - 1);
+    const promises: Promise<any>[] = [];
+    for (let p = pStart; p <= pEnd; p++) {
+      promises.push(
+        discoverTMDB({
+          mediaType: 'movie',
+          lang: stream.lang,
+          minVotes: stream.minVotes,
+          yearFrom: stream.yearFrom,
+          yearTo: stream.yearTo,
+          sortBy: 'popularity.desc',
+          page: p,
+        })
+      );
     }
 
-    const factories: Array<() => Promise<any>> = [];
+    const settled = await Promise.allSettled(promises);
+    let hitEnd = false;
 
-    if (batch === '1') {
-      // Fast batch 1: 25 pages of popular movies (~500 unique movies)
-      for (let p = 1; p <= 25; p++) {
-        factories.push(() =>
-          discoverTMDB({ mediaType: 'movie', minRating: 5.5, sortBy: 'popularity.desc', page: p })
-        );
+    for (const s of settled) {
+      if (s.status !== 'fulfilled' || !s.value) continue;
+      const rawList = s.value.results || [];
+      if (rawList.length === 0) {
+        hitEnd = true;
       }
-    } else if (batch === '2') {
-      // Deep batch 2: 95 pages across popularity, vote_count, and box office revenue
-      for (let p = 26; p <= 70; p++) {
-        factories.push(() =>
-          discoverTMDB({ mediaType: 'movie', minRating: 5.2, sortBy: 'popularity.desc', page: p })
-        );
-      }
-      for (let p = 1; p <= 30; p++) {
-        factories.push(() =>
-          discoverTMDB({ mediaType: 'movie', minRating: 6.0, sortBy: 'vote_count.desc', page: p })
-        );
-      }
-      for (let p = 1; p <= 20; p++) {
-        factories.push(() =>
-          discoverTMDB({ mediaType: 'movie', minRating: 5.5, sortBy: 'revenue.desc', page: p })
-        );
-      }
-    } else {
-      // Deep batch 3: 130 more pages across deep popularity, top-rated classics, and recent acclaimed films
-      for (let p = 71; p <= 150; p++) {
-        factories.push(() =>
-          discoverTMDB({ mediaType: 'movie', minRating: 5.0, sortBy: 'popularity.desc', page: p })
-        );
-      }
-      for (let p = 1; p <= 30; p++) {
-        factories.push(() =>
-          discoverTMDB({ mediaType: 'movie', minRating: 6.8, sortBy: 'vote_average.desc', page: p })
-        );
-      }
-      for (let p = 1; p <= 20; p++) {
-        factories.push(() =>
-          discoverTMDB({ mediaType: 'movie', minRating: 6.0, sortBy: 'primary_release_date.desc', page: p })
-        );
-      }
-    }
-
-    const payloads = await runChunkedDiscover(factories, 22, 140);
-    const seen = new Set<string>();
-    const results: any[] = [];
-
-    for (const data of payloads) {
-      const rawList = data?.results || [];
       for (const raw of rawList) {
         const norm = normalizeTMDBSearchResult({ ...raw, media_type: 'movie' });
         if (!norm || !norm.posterPath) continue;
-        const key = String(norm.externalId);
+        // Strict language & era verification
+        if ((norm.language || '').toLowerCase() !== stream.lang) continue;
+        if (norm.year && (norm.year < stream.minYear || norm.year > stream.maxYear)) continue;
+        collected.push(norm);
+      }
+      if ((s.value.total_pages || 0) <= pEnd) {
+        hitEnd = true;
+      }
+    }
+
+    if (hitEnd) break;
+    if (pEnd < stream.endPage) await sleep(110);
+  }
+
+  return collected;
+}
+
+// ──────────────────────────────────────────────────────────
+// GET /api/finder/universe?industry=all|hollywood|kollywood|...&era=all|90s|2000s|2010s|2020s&batch=1|2|3|4
+// Returns up to 5,000-6,000+ unique movies across industries and eras (90s to current)
+// ──────────────────────────────────────────────────────────
+export const getUniverse = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const rawIndustry = String(req.query.industry || 'all').toLowerCase();
+    const industry = INDUSTRY_CONFIG[rawIndustry] ? rawIndustry : 'all';
+
+    const rawEra = String(req.query.era || 'all').toLowerCase();
+    const era = ERA_RANGES[rawEra] ? rawEra : 'all';
+
+    const rawBatch = String(req.query.batch || '1');
+    const batch = ['1', '2', '3', '4'].includes(rawBatch) ? rawBatch : '1';
+
+    const cacheKey = `universe_v3_${industry}_${era}_b${batch}`;
+    const cached = universeCache.get<any[]>(cacheKey);
+    if (cached) {
+      res.json({ success: true, industry, era, batch, total: cached.length, results: cached });
+      return;
+    }
+
+    const industriesToFetch =
+      industry === 'all'
+        ? ['hollywood', 'kollywood', 'bollywood', 'tollywood', 'mollywood', 'korean', 'japanese']
+        : [industry];
+    const erasToFetch = era === 'all' ? ['90s', '2000s', '2010s', '2020s'] : [era];
+
+    // Page range per stream tailored by stream count so batch 1 is fast (~28 pages) and batches 1-4 reach 5,000-6,000+
+    const streamCount = industriesToFetch.length * erasToFetch.length;
+    let startPage = 1;
+    let endPage = 1;
+
+    if (streamCount >= 20) {
+      // 7 industries x 4 eras = 28 streams
+      if (batch === '1') { startPage = 1; endPage = 1; }
+      else if (batch === '2') { startPage = 2; endPage = 5; }
+      else if (batch === '3') { startPage = 6; endPage = 10; }
+      else { startPage = 11; endPage = 15; }
+    } else if (streamCount >= 6) {
+      // 7 industries x 1 era = 7 streams
+      if (batch === '1') { startPage = 1; endPage = 4; }
+      else if (batch === '2') { startPage = 5; endPage = 18; }
+      else if (batch === '3') { startPage = 19; endPage = 34; }
+      else { startPage = 35; endPage = 52; }
+    } else if (streamCount >= 3) {
+      // 1 industry x 4 eras = 4 streams
+      if (batch === '1') { startPage = 1; endPage = 7; }
+      else if (batch === '2') { startPage = 8; endPage = 30; }
+      else if (batch === '3') { startPage = 31; endPage = 56; }
+      else { startPage = 57; endPage = 86; }
+    } else {
+      // 1 industry x 1 era = 1 stream
+      if (batch === '1') { startPage = 1; endPage = 25; }
+      else if (batch === '2') { startPage = 26; endPage = 100; }
+      else if (batch === '3') { startPage = 101; endPage = 190; }
+      else { startPage = 191; endPage = 290; }
+    }
+
+    const streams: UniverseStream[] = [];
+    for (const indKey of industriesToFetch) {
+      const cfg = INDUSTRY_CONFIG[indKey];
+      for (const eraKey of erasToFetch) {
+        const range = ERA_RANGES[eraKey];
+        streams.push({
+          lang: cfg.lang,
+          minVotes: cfg.minVotes,
+          eraKey,
+          yearFrom: range.yearFrom,
+          yearTo: range.yearTo,
+          minYear: range.minYear,
+          maxYear: range.maxYear,
+          startPage,
+          endPage,
+        });
+      }
+    }
+
+    // Run streams in waves of 4 to respect TMDB rate limits
+    const streamBuckets: any[][] = [];
+    for (let i = 0; i < streams.length; i += 4) {
+      const wave = streams.slice(i, i + 4).map((s) => fetchStream(s));
+      const waveResults = await Promise.all(wave);
+      streamBuckets.push(...waveResults);
+      if (i + 4 < streams.length) await sleep(120);
+    }
+
+    // Round-robin interleave across all industries & eras so mosaic mixes 90s–current evenly
+    const seen = new Set<string>();
+    const results: any[] = [];
+    const maxLen = streamBuckets.reduce((m, b) => Math.max(m, b.length), 0);
+
+    for (let idx = 0; idx < maxLen; idx++) {
+      for (const bucket of streamBuckets) {
+        if (idx >= bucket.length) continue;
+        const item = bucket[idx];
+        const key = String(item.externalId);
         if (seen.has(key)) continue;
         seen.add(key);
-        results.push(norm);
+        results.push(item);
       }
     }
 
@@ -379,7 +464,7 @@ export const getUniverse = async (req: Request, res: Response): Promise<void> =>
       universeCache.set(cacheKey, results);
     }
 
-    res.json({ success: true, batch, total: results.length, results });
+    res.json({ success: true, industry, era, batch, total: results.length, results });
   } catch (err) {
     console.error('Universe fetch error:', err);
     res.status(500).json({ success: false, message: 'Failed to load movie universe.' });

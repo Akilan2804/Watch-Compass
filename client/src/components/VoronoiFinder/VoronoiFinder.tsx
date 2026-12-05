@@ -3,7 +3,10 @@ import type { NormalizedTitle } from '../../types';
 
 interface VoronoiFinderProps {
   titles: NormalizedTitle[];
+  universeKey: string;
+  filterLabel: string;
   loading: boolean;
+  expanding?: boolean;
   pinnedActive: boolean;
   onHoverTitle: (title: NormalizedTitle | null) => void;
   onSelectTitle: (title: NormalizedTitle) => void;
@@ -25,11 +28,11 @@ const DENSITY_PRESETS: Record<DensityKey, DensityPreset> = {
   '50k': { label: '50k', stepX: 7.5, stepY: 10.5, baseW: 5.8, baseH: 8.3 },
 };
 
-// Offscreen sprite atlas packing up to 5,100 unique movie micro-posters in one GPU surface
+// Offscreen sprite atlas packing up to 10,000 unique movie micro-posters in one GPU surface
 const SLOT_W = 24;
 const SLOT_H = 36;
-const ATLAS_COLS = 85;
-const ATLAS_ROWS = 60;
+const ATLAS_COLS = 100;
+const ATLAS_ROWS = 100;
 const MAX_ATLAS_SLOTS = ATLAS_COLS * ATLAS_ROWS;
 
 const PAN_MAX_X = 480;
@@ -79,7 +82,10 @@ function drawRoundedRect(
 
 export default function VoronoiFinder({
   titles,
+  universeKey,
+  filterLabel,
   loading,
+  expanding = false,
   pinnedActive,
   onHoverTitle,
   onSelectTitle,
@@ -127,6 +133,7 @@ export default function VoronoiFinder({
   const bgDirtyRef = useRef(true);
   const newAtlasPaintCountRef = useRef(0);
   const lastBgPaintAtRef = useRef(0);
+  const universeVersionRef = useRef(0);
 
   // Separate crisp HD (w500) image cache only for hero center posters
   const hdCacheRef = useRef<Map<string, HTMLImageElement>>(new Map());
@@ -144,9 +151,32 @@ export default function VoronoiFinder({
     }
   }, []);
 
-  // Throttled background poster atlas downloader (max 16 concurrent w92 fetches)
+  // Reset atlas slots & queues cleanly when switching cinema industry or era
   useEffect(() => {
-    const MAX_CONCURRENT = 16;
+    universeVersionRef.current += 1;
+    slotByIdRef.current.clear();
+    loadedSlotsRef.current.clear();
+    queuedIdsRef.current.clear();
+    prioritySetRef.current.clear();
+    pendingQueueRef.current = [];
+    priorityQueueRef.current = [];
+    hdCacheRef.current.clear();
+    activeTitleIdxRef.current = -1;
+    panRef.current = { x: 0, y: 0 };
+    bgDirtyRef.current = true;
+    newAtlasPaintCountRef.current = 999;
+    setLoadedPosterCount(0);
+
+    const atlas = atlasCanvasRef.current;
+    const atlasCtx = atlas?.getContext('2d');
+    if (atlas && atlasCtx) {
+      atlasCtx.clearRect(0, 0, atlas.width, atlas.height);
+    }
+  }, [universeKey]);
+
+  // Throttled background poster atlas downloader (max 20 concurrent w92 fetches)
+  useEffect(() => {
+    const MAX_CONCURRENT = 20;
 
     const pump = () => {
       const atlas = atlasCanvasRef.current;
@@ -164,13 +194,14 @@ export default function VoronoiFinder({
         const thumbUrl = toThumbUrl(nextTitle.posterPath);
         if (!thumbUrl) continue;
 
+        const ver = universeVersionRef.current;
         inFlightCountRef.current++;
         const img = new Image();
         img.decoding = 'async';
 
         const finish = (ok: boolean) => {
           inFlightCountRef.current = Math.max(0, inFlightCountRef.current - 1);
-          if (ok && img.naturalWidth > 0) {
+          if (ver === universeVersionRef.current && ok && img.naturalWidth > 0) {
             const col = slot % ATLAS_COLS;
             const row = Math.floor(slot / ATLAS_COLS);
             atlasCtx.drawImage(img, col * SLOT_W, row * SLOT_H, SLOT_W, SLOT_H);
@@ -213,7 +244,7 @@ export default function VoronoiFinder({
     if (added > 0) {
       pumpLoaderRef.current();
     }
-  }, [titles]);
+  }, [titles, universeKey]);
 
   const requestPriorityPoster = (title: NormalizedTitle) => {
     const key = String(title.externalId);
@@ -748,10 +779,11 @@ export default function VoronoiFinder({
 
       {!pinnedActive && (
         <div className="voronoi-hint-pill">
-          {titles.length.toLocaleString()} unique films · {cellCount.toLocaleString()} mosaic tiles
+          {filterLabel} · {titles.length.toLocaleString()} unique films
+          {expanding ? ' (loading more…)' : ''} · {cellCount.toLocaleString()} mosaic tiles
           {loadedPosterCount > 0 && loadedPosterCount < titles.length
-            ? ` · Rendering posters (${loadedPosterCount}/${titles.length})…`
-            : ' · Drag to pan · Scroll to resize lens'}
+            ? ` · Posters ${loadedPosterCount}/${titles.length}`
+            : ' · Drag to pan · Scroll to resize'}
         </div>
       )}
     </div>

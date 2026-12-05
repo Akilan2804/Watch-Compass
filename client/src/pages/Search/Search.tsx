@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useSearchParams, Link, useNavigate } from 'react-router-dom';
 import {
   FiSearch,
@@ -95,6 +95,25 @@ function toEditorialItem(title: NormalizedTitle): EditorialModalItem {
   };
 }
 
+const INDUSTRIES = [
+  { id: 'all', label: 'All Cinema' },
+  { id: 'hollywood', label: 'Hollywood' },
+  { id: 'kollywood', label: 'Kollywood' },
+  { id: 'bollywood', label: 'Bollywood' },
+  { id: 'tollywood', label: 'Tollywood' },
+  { id: 'mollywood', label: 'Mollywood' },
+  { id: 'korean', label: 'Korean' },
+  { id: 'japanese', label: 'Japanese' },
+] as const;
+
+const ERAS = [
+  { id: 'all', label: 'All Eras (90s–Now)' },
+  { id: '90s', label: '90s' },
+  { id: '2000s', label: '2000s' },
+  { id: '2010s', label: '2010s' },
+  { id: '2020s', label: '2020s–Now' },
+] as const;
+
 export default function Search() {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
@@ -107,9 +126,14 @@ export default function Search() {
   // Selected movie for the editorial details modal (matching Premieres news)
   const [selectedMovie, setSelectedMovie] = useState<EditorialModalItem | null>(null);
 
-  // "Nothing to Watch?" dense fisheye universe state (300+ unique movies)
+  // Cinema Industry & Era separation + progressive multi-thousand movie universe
+  const [industry, setIndustry] = useState<string>('all');
+  const [era, setEra] = useState<string>('all');
   const [ntwResults, setNtwResults] = useState<NormalizedTitle[]>([]);
   const [ntwLoading, setNtwLoading] = useState(false);
+  const [ntwExpanding, setNtwExpanding] = useState(false);
+  const universeCacheRef = useRef<Map<string, NormalizedTitle[]>>(new Map());
+  const completedKeysRef = useRef<Set<string>>(new Set());
 
   // Live lens hover & top-left floating inspector card (nothing-to-watch.port80.ch style)
   const [hoveredLensTitle, setHoveredLensTitle] = useState<NormalizedTitle | null>(null);
@@ -125,11 +149,11 @@ export default function Search() {
     setInspectorOpen(true);
   }, []);
 
-  // Load 300+ unique movies across multiple pages & sorts for a rich, non-repetitive mosaic
+  // Load up to 5,000-6,000+ unique movies across 90s, 2000s, 2010s & current for the selected industry & era
   useEffect(() => {
     if (query.trim()) return;
     let cancelled = false;
-    setNtwLoading(true);
+    const uKey = `${industry}-${era}`;
 
     const dedupe = (list: NormalizedTitle[]) => {
       const seen = new Set<string>();
@@ -142,38 +166,83 @@ export default function Search() {
       });
     };
 
+    const cached = universeCacheRef.current.get(uKey);
+    if (cached && cached.length > 0) {
+      setNtwResults(cached);
+      setHoveredLensTitle(cached[0]);
+      setNtwLoading(false);
+      if (completedKeysRef.current.has(uKey)) {
+        setNtwExpanding(false);
+        return;
+      }
+    } else {
+      // Seed immediately from `${industry}-all` if switching into a specific era
+      const allEraCached = era !== 'all' ? universeCacheRef.current.get(`${industry}-all`) : undefined;
+      if (allEraCached && allEraCached.length > 0) {
+        const eraBounds: Record<string, [number, number]> = {
+          '90s': [1990, 1999],
+          '2000s': [2000, 2009],
+          '2010s': [2010, 2019],
+          '2020s': [2020, 2027],
+        };
+        const bounds = eraBounds[era];
+        const preFiltered = bounds
+          ? allEraCached.filter((m) => m.year && m.year >= bounds[0] && m.year <= bounds[1])
+          : [];
+        if (preFiltered.length > 0) {
+          setNtwResults(preFiltered);
+          setHoveredLensTitle(preFiltered[0]);
+          setNtwLoading(false);
+        } else {
+          setNtwResults([]);
+          setNtwLoading(true);
+        }
+      } else {
+        setNtwResults([]);
+        setNtwLoading(true);
+      }
+    }
+
+    setNtwExpanding(true);
+
     const loadUniverse = async () => {
       try {
-        // Batch 1: fast ~500 unique movies from /api/finder/universe?batch=1
-        const res1 = await finderAPI.universe(1);
-        const firstBatch = dedupe(res1.data?.results || []);
+        let accumulated: NormalizedTitle[] = universeCacheRef.current.get(uKey) || [];
+
+        for (const batch of [1, 2, 3, 4] as const) {
+          if (cancelled) return;
+          const res = await finderAPI.universe({ industry, era, batch });
+          if (cancelled) return;
+
+          const incoming: NormalizedTitle[] = res.data?.results || [];
+          accumulated = dedupe([...accumulated, ...incoming]);
+          universeCacheRef.current.set(uKey, accumulated);
+
+          setNtwResults(accumulated);
+          if (batch === 1) {
+            if (accumulated.length > 0) {
+              setHoveredLensTitle((prev) => prev || accumulated[0]);
+            }
+            setNtwLoading(false);
+          }
+
+          // If batch 2 or 3 yielded 0 new items, the catalog for this filter is complete
+          if (batch > 1 && incoming.length === 0) {
+            break;
+          }
+        }
 
         if (!cancelled) {
-          setNtwResults(firstBatch);
-          if (firstBatch.length > 0) {
-            setHoveredLensTitle(firstBatch[0]);
-          }
+          completedKeysRef.current.add(uKey);
           setNtwLoading(false);
-        }
-
-        // Batch 2: expand to ~2,000+ unique movies in background
-        const res2 = await finderAPI.universe(2);
-        const batch2Combined = dedupe([...firstBatch, ...(res2.data?.results || [])]);
-
-        if (!cancelled && batch2Combined.length > firstBatch.length) {
-          setNtwResults(batch2Combined);
-        }
-
-        // Batch 3: expand further to ~3,500-4,000+ unique movies
-        const res3 = await finderAPI.universe(3);
-        const allCombined = dedupe([...batch2Combined, ...(res3.data?.results || [])]);
-
-        if (!cancelled && allCombined.length > batch2Combined.length) {
-          setNtwResults(allCombined);
+          setNtwExpanding(false);
         }
       } catch (err) {
         console.error('Fisheye universe load error:', err);
-        if (!cancelled) setNtwLoading(false);
+        if (!cancelled) {
+          setNtwLoading(false);
+          setNtwExpanding(false);
+        }
       }
     };
 
@@ -181,7 +250,7 @@ export default function Search() {
     return () => {
       cancelled = true;
     };
-  }, [query]);
+  }, [query, industry, era]);
 
   // Live search as user types with smooth 220ms debounce
   useEffect(() => {
@@ -350,9 +419,49 @@ export default function Search() {
           </div>
         ) : (
           <>
+            {/* Compact Floating Cinema Industry & Era Selector Bar */}
+            <div className="ntw-universe-bar" role="region" aria-label="Cinema industry and era filters">
+              <div className="ntw-bar-group">
+                {INDUSTRIES.map((ind) => (
+                  <button
+                    key={ind.id}
+                    type="button"
+                    className={`ntw-pill ${industry === ind.id ? 'active' : ''}`}
+                    onClick={() => {
+                      setIndustry(ind.id);
+                      setInspectorOpen(false);
+                    }}
+                  >
+                    {ind.label}
+                  </button>
+                ))}
+              </div>
+              <span className="ntw-bar-divider" />
+              <div className="ntw-bar-group">
+                {ERAS.map((e) => (
+                  <button
+                    key={e.id}
+                    type="button"
+                    className={`ntw-pill era ${era === e.id ? 'active' : ''}`}
+                    onClick={() => {
+                      setEra(e.id);
+                      setInspectorOpen(false);
+                    }}
+                  >
+                    {e.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
             <VoronoiFinder
               titles={activeTitles}
+              universeKey={`${industry}-${era}`}
+              filterLabel={`${INDUSTRIES.find((i) => i.id === industry)?.label || 'All Cinema'} · ${
+                ERAS.find((e) => e.id === era)?.label || 'All Eras'
+              }`}
               loading={activeLoading}
+              expanding={ntwExpanding}
               pinnedActive={inspectorOpen}
               onHoverTitle={handleHoverTitle}
               onSelectTitle={handleLensSelect}

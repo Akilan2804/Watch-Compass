@@ -1093,10 +1093,80 @@
   color: #ffffff;
 }
 
+/* Compact Floating Industry & Era Selector Bar */
+.ntw-universe-bar {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 26;
+  max-width: calc(100vw - 28px);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: rgba(10, 10, 14, 0.78);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.65);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.ntw-universe-bar::-webkit-scrollbar {
+  display: none;
+}
+
+.ntw-bar-group {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.ntw-bar-divider {
+  width: 1px;
+  height: 18px;
+  background: rgba(255, 255, 255, 0.16);
+  flex-shrink: 0;
+}
+
+.ntw-pill {
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: rgba(248, 241, 231, 0.72);
+  font-size: 0.74rem;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: all 0.16s ease;
+}
+
+.ntw-pill:hover {
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.ntw-pill.active {
+  background: rgba(91, 15, 24, 0.92);
+  border-color: rgba(196, 154, 108, 0.7);
+  color: #ffffff;
+}
+
+.ntw-pill.era.active {
+  background: rgba(196, 154, 108, 0.22);
+  border-color: rgba(196, 154, 108, 0.75);
+  color: #f8f1e7;
+}
+
 /* Top-Center Hover Title HUD */
 .ntw-center-hud {
   position: absolute;
-  top: 26px;
+  top: 62px;
   left: 50%;
   transform: translateX(-50%);
   z-index: 18;
@@ -1192,7 +1262,7 @@
 /* Top-Left Floating Backdrop Card (nothing-to-watch.port80.ch style) */
 .ntw-inspector-card {
   position: absolute;
-  top: 26px;
+  top: 64px;
   left: 20px;
   z-index: 24;
   width: min(400px, calc(100vw - 40px));

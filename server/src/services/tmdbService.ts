@@ -223,6 +223,7 @@ export interface DiscoverParams {
   mediaType: TMDBMediaType;
   genres?: string;
   minRating?: number;
+  minVotes?: number;
   lang?: string;
   yearFrom?: string;
   yearTo?: string;
@@ -247,7 +248,7 @@ const TMDB_PROVIDER_IDS: Record<string, string> = {
 };
 
 export const discoverTMDB = async (params: DiscoverParams) => {
-  const { mediaType, genres, minRating, lang, yearFrom, yearTo, runtimeMin, runtimeMax, sortBy, page = 1, withCrew, withCast, provider } = params;
+  const { mediaType, genres, minRating, minVotes, lang, yearFrom, yearTo, runtimeMin, runtimeMax, sortBy, page = 1, withCrew, withCast, provider } = params;
 
   const cacheKey = `tmdb:discover:${JSON.stringify(params)}`;
   const cached = getCache(cacheKey);
@@ -259,15 +260,20 @@ export const discoverTMDB = async (params: DiscoverParams) => {
       const isMovie = mediaType === 'movie';
       // Platform-only showcase: lower vote threshold so newly released films appear
       const isPlatformOnlyQuery = Boolean(provider && !genres && !yearFrom && !yearTo && !minRating);
-      const voteCountThreshold = lang === 'ta' || lang === 'ml' ? 20
+      const voteCountThreshold = minVotes !== undefined
+        ? minVotes
+        : lang === 'ta' || lang === 'ml' ? 20
         : isPlatformOnlyQuery ? 10
         : 50;
 
       const queryParams: Record<string, string | number | boolean> = {
         page,
         sort_by: sortBy || 'popularity.desc',
-        'vote_count.gte': voteCountThreshold,
+        include_adult: false,
       };
+      if (voteCountThreshold > 0) {
+        queryParams['vote_count.gte'] = voteCountThreshold;
+      }
 
       // For provider queries always restrict to subscription streaming content
       if (provider) {

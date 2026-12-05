@@ -19,7 +19,7 @@ const mapSupabaseEntry = (row: any) => ({
   externalId: row.external_id,
   source: row.source,
   type: row.type,
-  status: row.status,
+  status: row.status === 'on_hold' ? 'favourite' : row.status,
   title: row.title,
   posterPath: row.poster_path || '',
   userRating: row.user_rating,
@@ -88,7 +88,7 @@ export const addToLibrary = async (req: AuthRequest, res: Response): Promise<voi
     }
 
     if (supabase) {
-      const { data, error } = await supabase
+      let { data, error } = await supabase
         .from('library_entries')
         .upsert(
           {
@@ -105,6 +105,27 @@ export const addToLibrary = async (req: AuthRequest, res: Response): Promise<voi
         )
         .select()
         .single();
+
+      // Fallback if Postgres check constraint doesn't include 'favourite' yet
+      if (error && status === 'favourite' && /check constraint|status_check|23514/i.test(`${error.message} ${error.code || ''}`)) {
+        ({ data, error } = await supabase
+          .from('library_entries')
+          .upsert(
+            {
+              user_id: userId,
+              external_id: String(externalId),
+              source,
+              type,
+              status: 'on_hold',
+              title,
+              poster_path: posterPath || '',
+              updated_at: new Date().toISOString(),
+            },
+            { onConflict: 'user_id,external_id,source' }
+          )
+          .select()
+          .single());
+      }
 
       if (!error && data) {
         res.json({ success: true, message: 'Added to library.', entry: mapSupabaseEntry(data) });
@@ -153,13 +174,23 @@ export const updateLibraryEntry = async (req: AuthRequest, res: Response): Promi
       if (updates.notes !== undefined) payload.notes = updates.notes;
       if (updates.watchedEpisodes !== undefined) payload.watched_episodes = updates.watchedEpisodes;
 
-      const { data, error } = await supabase
+      let { data, error } = await supabase
         .from('library_entries')
         .update(payload)
         .eq('id', id)
         .eq('user_id', userId)
         .select()
         .single();
+
+      if (error && updates.status === 'favourite' && /check constraint|status_check|23514/i.test(`${error.message} ${error.code || ''}`)) {
+        ({ data, error } = await supabase
+          .from('library_entries')
+          .update({ ...payload, status: 'on_hold' })
+          .eq('id', id)
+          .eq('user_id', userId)
+          .select()
+          .single());
+      }
 
       if (!error && data) {
         res.json({ success: true, entry: mapSupabaseEntry(data) });

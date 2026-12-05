@@ -297,10 +297,13 @@ export const markEpisodeWatched = async (req: AuthRequest, res: Response): Promi
     const { episodeNumber } = req.body;
 
     if (supabase) {
+      const matchCol = UUID_REGEX.test(id) ? 'id' : 'external_id';
+      const matchVal = matchCol === 'id' ? id : extractExternalId(id);
+
       const { data: existing, error: fetchErr } = await supabase
         .from('library_entries')
         .select('*')
-        .eq('id', id)
+        .eq(matchCol, matchVal)
         .eq('user_id', userId)
         .single();
 
@@ -313,7 +316,7 @@ export const markEpisodeWatched = async (req: AuthRequest, res: Response): Promi
         const { data: updated, error: updateErr } = await supabase
           .from('library_entries')
           .update({ watched_episodes: episodes, updated_at: new Date().toISOString() })
-          .eq('id', id)
+          .eq(matchCol, matchVal)
           .eq('user_id', userId)
           .select()
           .single();

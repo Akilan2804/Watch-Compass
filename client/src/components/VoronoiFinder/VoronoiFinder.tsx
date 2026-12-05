@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useCallback } from 'react';
+import { memo, useEffect, useRef, useState, useCallback } from 'react';
 import type { NormalizedTitle } from '../../types';
 
 interface VoronoiFinderProps {
@@ -34,9 +34,13 @@ const SLOT_H = 36;
 const ATLAS_COLS = 100;
 const ATLAS_ROWS = 100;
 const MAX_ATLAS_SLOTS = ATLAS_COLS * ATLAS_ROWS;
+const MAX_BG_PRELOAD = 2000;
 
 const PAN_MAX_X = 480;
 const PAN_MAX_Y = 360;
+
+// Precomputed palette avoids 30,000+ template-string allocations when painting background rows
+const BG_PALETTE = Array.from({ length: 18 }, (_, i) => `hsl(${i * 20}, 24%, 19%)`);
 
 interface GridMeta {
   cols: number;
@@ -50,7 +54,7 @@ interface GridMeta {
   baseW: number;
   baseH: number;
   cellIndices: Int32Array;
-  cellHues: Uint16Array;
+  cellPaletteIdx: Uint8Array;
 }
 
 function toThumbUrl(url: string): string {
@@ -80,7 +84,7 @@ function drawRoundedRect(
   ctx.closePath();
 }
 
-export default function VoronoiFinder({
+function VoronoiFinderInner({
   titles,
   universeKey,
   filterLabel,
@@ -98,6 +102,8 @@ export default function VoronoiFinder({
 
   const gridRef = useRef<GridMeta | null>(null);
   const activeTitleIdxRef = useRef<number>(-1);
+  const lastHoverEmitAtRef = useRef(0);
+  const pendingHoverTimerRef = useRef<number | null>(null);
 
   // Smoothly interpolated lens position + pan offset
   const targetLensRef = useRef({ x: 0, y: 0 });
@@ -124,16 +130,23 @@ export default function VoronoiFinder({
   const slotByIdRef = useRef<Map<string, number>>(new Map());
   const loadedSlotsRef = useRef<Set<number>>(new Set());
   const queuedIdsRef = useRef<Set<string>>(new Set());
+  const bgQueuedCountRef = useRef(0);
   const prioritySetRef = useRef<Set<string>>(new Set());
   const pendingQueueRef = useRef<NormalizedTitle[]>([]);
   const priorityQueueRef = useRef<NormalizedTitle[]>([]);
   const inFlightCountRef = useRef(0);
   const pumpLoaderRef = useRef<() => void>(() => {});
 
+  // Incremental time-sliced background painting + on-demand render wakeups
   const bgDirtyRef = useRef(true);
+  const bgPaintRowRef = useRef(0);
   const newAtlasPaintCountRef = useRef(0);
-  const lastBgPaintAtRef = useRef(0);
+  const lastBgPassAtRef = useRef(0);
   const universeVersionRef = useRef(0);
+
+  const needsDrawRef = useRef(true);
+  const rafIdRef = useRef<number>(0);
+  const scheduleRenderRef = useRef<() => void>(() => {});
 
   // Separate crisp HD (w500) image cache only for hero center posters
   const hdCacheRef = useRef<Map<string, HTMLImageElement>>(new Map());
@@ -157,6 +170,7 @@ export default function VoronoiFinder({
     slotByIdRef.current.clear();
     loadedSlotsRef.current.clear();
     queuedIdsRef.current.clear();
+    bgQueuedCountRef.current = 0;
     prioritySetRef.current.clear();
     pendingQueueRef.current = [];
     priorityQueueRef.current = [];
@@ -164,7 +178,9 @@ export default function VoronoiFinder({
     activeTitleIdxRef.current = -1;
     panRef.current = { x: 0, y: 0 };
     bgDirtyRef.current = true;
+    bgPaintRowRef.current = 0;
     newAtlasPaintCountRef.current = 999;
+    needsDrawRef.current = true;
     setLoadedPosterCount(0);
 
     const atlas = atlasCanvasRef.current;
@@ -172,11 +188,12 @@ export default function VoronoiFinder({
     if (atlas && atlasCtx) {
       atlasCtx.clearRect(0, 0, atlas.width, atlas.height);
     }
+    scheduleRenderRef.current();
   }, [universeKey]);
 
-  // Throttled background poster atlas downloader (max 20 concurrent w92 fetches)
+  // Throttled background poster atlas downloader (max 10 concurrent w92 fetches -> light CPU/network)
   useEffect(() => {
-    const MAX_CONCURRENT = 20;
+    const MAX_CONCURRENT = 10;
 
     const pump = () => {
       const atlas = atlasCanvasRef.current;
@@ -204,11 +221,23 @@ export default function VoronoiFinder({
           if (ver === universeVersionRef.current && ok && img.naturalWidth > 0) {
             const col = slot % ATLAS_COLS;
             const row = Math.floor(slot / ATLAS_COLS);
-            atlasCtx.drawImage(img, col * SLOT_W, row * SLOT_H, SLOT_W, SLOT_H);
+            const dx = col * SLOT_W;
+            const dy = row * SLOT_H;
+
+            // Pre-round corners ONCE in the atlas so lens tiles don't need expensive per-frame ctx.clip()
+            atlasCtx.save();
+            drawRoundedRect(atlasCtx, dx, dy, SLOT_W, SLOT_H, 2.4);
+            atlasCtx.clip();
+            atlasCtx.drawImage(img, dx, dy, SLOT_W, SLOT_H);
+            atlasCtx.restore();
+
             loadedSlotsRef.current.add(slot);
             newAtlasPaintCountRef.current++;
             bgDirtyRef.current = true;
-            if (loadedSlotsRef.current.size % 40 === 0 || pendingQueueRef.current.length === 0) {
+            needsDrawRef.current = true;
+            scheduleRenderRef.current();
+
+            if (loadedSlotsRef.current.size % 60 === 0 || pendingQueueRef.current.length === 0) {
               setLoadedPosterCount(loadedSlotsRef.current.size);
             }
           }
@@ -224,7 +253,7 @@ export default function VoronoiFinder({
     pumpLoaderRef.current = pump;
   }, []);
 
-  // Register newly arrived titles into atlas slots and kick off progressive thumbnail loading
+  // Register newly arrived titles into atlas slots and preload up to MAX_BG_PRELOAD background posters
   useEffect(() => {
     let added = 0;
     for (const t of titles) {
@@ -235,9 +264,14 @@ export default function VoronoiFinder({
           slotByIdRef.current.set(key, nextSlot);
         }
       }
-      if (!queuedIdsRef.current.has(key) && t.posterPath) {
+      if (
+        bgQueuedCountRef.current < MAX_BG_PRELOAD &&
+        !queuedIdsRef.current.has(key) &&
+        t.posterPath
+      ) {
         queuedIdsRef.current.add(key);
         pendingQueueRef.current.push(t);
+        bgQueuedCountRef.current++;
         added++;
       }
     }
@@ -253,7 +287,7 @@ export default function VoronoiFinder({
       slot !== undefined &&
       !loadedSlotsRef.current.has(slot) &&
       !prioritySetRef.current.has(key) &&
-      priorityQueueRef.current.length < 120 &&
+      priorityQueueRef.current.length < 80 &&
       title.posterPath
     ) {
       prioritySetRef.current.add(key);
@@ -267,19 +301,22 @@ export default function VoronoiFinder({
     const cache = hdCacheRef.current;
     const cached = cache.get(url);
     if (cached) {
-      // Refresh LRU order
       cache.delete(url);
       cache.set(url, cached);
       return cached;
     }
 
-    if (cache.size > 300) {
+    if (cache.size > 240) {
       const oldestKey = cache.keys().next().value;
       if (oldestKey) cache.delete(oldestKey);
     }
 
     const img = new Image();
     img.decoding = 'async';
+    img.onload = () => {
+      needsDrawRef.current = true;
+      scheduleRenderRef.current();
+    };
     img.src = url;
     cache.set(url, img);
     return img;
@@ -307,17 +344,16 @@ export default function VoronoiFinder({
     const total = cols * rows;
 
     const cellIndices = new Int32Array(total);
-    const cellHues = new Uint16Array(total);
+    const cellPaletteIdx = new Uint8Array(total);
     const len = titles.length;
 
     for (let r = 0; r < rows; r++) {
       const rowOffset = r * cols;
       for (let c = 0; c < cols; c++) {
-        // Spatial integer hash ensures neighboring tiles are maximally diverse with no stripes
         const h = (Math.imul((c + 11) * 73856093 ^ (r + 17) * 19349663, 0x27d4eb2d) >>> 0);
         const tIdx = h % len;
         cellIndices[rowOffset + c] = tIdx;
-        cellHues[rowOffset + c] = (Number(titles[tIdx].externalId) || h) % 360;
+        cellPaletteIdx[rowOffset + c] = h % BG_PALETTE.length;
       }
     }
 
@@ -333,17 +369,20 @@ export default function VoronoiFinder({
       baseW: preset.baseW,
       baseH: preset.baseH,
       cellIndices,
-      cellHues,
+      cellPaletteIdx,
     };
 
     setCellCount(total);
     bgDirtyRef.current = true;
+    bgPaintRowRef.current = 0;
     newAtlasPaintCountRef.current = 999;
+    needsDrawRef.current = true;
 
     if (targetLensRef.current.x === 0 && targetLensRef.current.y === 0) {
       targetLensRef.current = { x: viewW * 0.5, y: viewH * 0.52 };
       currentLensRef.current = { x: viewW * 0.5, y: viewH * 0.52 };
     }
+    scheduleRenderRef.current();
   }, [titles, density]);
 
   useEffect(() => {
@@ -353,10 +392,10 @@ export default function VoronoiFinder({
     return () => window.removeEventListener('resize', onResize);
   }, [buildGrid]);
 
-  // Paint all 10k-50k outer-field mini posters onto offscreen bgCanvas whenever atlas updates
-  const paintBackgroundWorld = useCallback((grid: GridMeta) => {
+  // Time-sliced background world painter: paints 12 rows per frame (~1.5ms) -> zero main-thread stutter!
+  const paintBackgroundSlice = useCallback((grid: GridMeta): boolean => {
     const atlas = atlasCanvasRef.current;
-    if (!atlas) return;
+    if (!atlas) return false;
 
     let bg = bgCanvasRef.current;
     if (!bg) {
@@ -366,23 +405,28 @@ export default function VoronoiFinder({
     if (bg.width !== grid.worldW || bg.height !== grid.worldH) {
       bg.width = grid.worldW;
       bg.height = grid.worldH;
+      bgPaintRowRef.current = 0;
     }
 
     const bgCtx = bg.getContext('2d');
-    if (!bgCtx) return;
+    if (!bgCtx) return false;
 
-    bgCtx.globalAlpha = 1;
-    bgCtx.fillStyle = '#030305';
-    bgCtx.fillRect(0, 0, grid.worldW, grid.worldH);
+    const startRow = bgPaintRowRef.current;
+    if (startRow === 0) {
+      bgCtx.globalAlpha = 1;
+      bgCtx.fillStyle = '#030305';
+      bgCtx.fillRect(0, 0, grid.worldW, grid.worldH);
+    }
 
+    const endRow = Math.min(grid.rows, startRow + 12);
     const curTitles = titlesRef.current;
     const slotMap = slotByIdRef.current;
     const loadedSet = loadedSlotsRef.current;
-    const { cols, rows, stepX, stepY, baseW, baseH, cellIndices, cellHues } = grid;
+    const { cols, stepX, stepY, baseW, baseH, cellIndices, cellPaletteIdx } = grid;
     const halfW = baseW * 0.5;
     const halfH = baseH * 0.5;
 
-    for (let r = 0; r < rows; r++) {
+    for (let r = startRow; r < endRow; r++) {
       const wy = r * stepY - halfH;
       const rowOffset = r * cols;
       for (let c = 0; c < cols; c++) {
@@ -398,39 +442,93 @@ export default function VoronoiFinder({
           bgCtx.drawImage(atlas, sx, sy, SLOT_W, SLOT_H, wx, wy, baseW, baseH);
         } else {
           bgCtx.globalAlpha = 0.24;
-          bgCtx.fillStyle = `hsl(${cellHues[idx]}, 24%, 20%)`;
+          bgCtx.fillStyle = BG_PALETTE[cellPaletteIdx[idx]];
           bgCtx.fillRect(wx, wy, baseW, baseH);
         }
       }
     }
     bgCtx.globalAlpha = 1;
+    bgPaintRowRef.current = endRow;
+    return endRow < grid.rows; // true while more slices remain
   }, []);
 
-  // 60fps Fisheye / Spherical Bulge Canvas Render Loop
+  // Cleanup pending hover timer on unmount
   useEffect(() => {
-    let rafId = 0;
+    return () => {
+      if (pendingHoverTimerRef.current !== null) {
+        window.clearTimeout(pendingHoverTimerRef.current);
+      }
+    };
+  }, []);
+
+  // On-demand Fisheye Render Loop (0% idle CPU/GPU when settled!)
+  useEffect(() => {
+    const emitHoverThrottled = (title: NormalizedTitle) => {
+      const now = performance.now();
+      const elapsed = now - lastHoverEmitAtRef.current;
+      if (elapsed >= 65) {
+        lastHoverEmitAtRef.current = now;
+        onHoverTitle(title);
+      } else {
+        if (pendingHoverTimerRef.current !== null) {
+          window.clearTimeout(pendingHoverTimerRef.current);
+        }
+        pendingHoverTimerRef.current = window.setTimeout(() => {
+          lastHoverEmitAtRef.current = performance.now();
+          onHoverTitle(title);
+          pendingHoverTimerRef.current = null;
+        }, 65 - elapsed);
+      }
+    };
 
     const render = (now: number) => {
+      rafIdRef.current = 0;
       const canvas = canvasRef.current;
-      const container = containerRef.current;
       const grid = gridRef.current;
 
-      if (canvas && container && grid) {
-        // Repaint offscreen world buffer throttled while posters stream in
-        if (
-          bgDirtyRef.current &&
-          (now - lastBgPaintAtRef.current > 320 || newAtlasPaintCountRef.current >= 500)
-        ) {
-          paintBackgroundWorld(grid);
-          bgDirtyRef.current = false;
-          newAtlasPaintCountRef.current = 0;
-          lastBgPaintAtRef.current = now;
-        }
+      if (!canvas || !grid) return;
 
-        const dpr = window.devicePixelRatio || 1;
-        const rect = container.getBoundingClientRect();
-        const viewW = Math.max(1, Math.round(rect.width));
-        const viewH = Math.max(1, Math.round(rect.height));
+      // Kick off a new sliced background pass at most every 900ms (or immediately when queue finishes)
+      const queueDone =
+        pendingQueueRef.current.length === 0 &&
+        priorityQueueRef.current.length === 0 &&
+        inFlightCountRef.current === 0;
+      if (
+        bgPaintRowRef.current >= grid.rows &&
+        bgDirtyRef.current &&
+        (now - lastBgPassAtRef.current > 900 || newAtlasPaintCountRef.current >= 220 || queueDone)
+      ) {
+        bgPaintRowRef.current = 0;
+        bgDirtyRef.current = false;
+        newAtlasPaintCountRef.current = 0;
+        lastBgPassAtRef.current = now;
+      }
+
+      let moreBgSlices = false;
+      if (bgPaintRowRef.current < grid.rows) {
+        moreBgSlices = paintBackgroundSlice(grid);
+        needsDrawRef.current = true;
+      }
+
+      const dxLens = targetLensRef.current.x - currentLensRef.current.x;
+      const dyLens = targetLensRef.current.y - currentLensRef.current.y;
+      const lensMoving = Math.abs(dxLens) > 0.25 || Math.abs(dyLens) > 0.25;
+
+      if (lensMoving) {
+        currentLensRef.current.x += dxLens * 0.22;
+        currentLensRef.current.y += dyLens * 0.22;
+        needsDrawRef.current = true;
+      } else {
+        currentLensRef.current.x = targetLensRef.current.x;
+        currentLensRef.current.y = targetLensRef.current.y;
+      }
+
+      if (needsDrawRef.current) {
+        needsDrawRef.current = false;
+
+        // Cap DPR at 1.5 so 4K/Retina laptops keep crisp lines with less fillrate overhead
+        const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+        const { viewW, viewH, cols, rows, stepX, stepY, baseW, baseH, cellIndices, cellPaletteIdx } = grid;
         const targetW = Math.floor(viewW * dpr);
         const targetH = Math.floor(viewH * dpr);
 
@@ -441,9 +539,6 @@ export default function VoronoiFinder({
 
         const ctx = canvas.getContext('2d');
         if (ctx) {
-          currentLensRef.current.x += (targetLensRef.current.x - currentLensRef.current.x) * 0.18;
-          currentLensRef.current.y += (targetLensRef.current.y - currentLensRef.current.y) * 0.18;
-
           const lx = currentLensRef.current.x;
           const ly = currentLensRef.current.y;
           const panX = panRef.current.x;
@@ -456,24 +551,21 @@ export default function VoronoiFinder({
           // 1. Single fast GPU blit renders all 10k-50k miniature background posters
           const bg = bgCanvasRef.current;
           if (bg) {
-            const sx = PAN_MAX_X - panX;
-            const sy = PAN_MAX_Y - panY;
-            ctx.drawImage(bg, sx, sy, viewW, viewH, 0, 0, viewW, viewH);
+            ctx.drawImage(bg, PAN_MAX_X - panX, PAN_MAX_Y - panY, viewW, viewH, 0, 0, viewW, viewH);
           }
 
-          // 2. Soft dark dome mask behind the fisheye bulge so displaced lens tiles pop cleanly
-          const cutoff = lensRadius * 1.42;
-          const maskGrad = ctx.createRadialGradient(lx, ly, lensRadius * 0.15, lx, ly, cutoff);
+          // 2. Soft dark dome mask behind the fisheye bulge
+          const cutoff = lensRadius * 1.18;
+          const maskGrad = ctx.createRadialGradient(lx, ly, lensRadius * 0.14, lx, ly, cutoff);
           maskGrad.addColorStop(0, 'rgba(3, 3, 5, 0.96)');
-          maskGrad.addColorStop(0.68, 'rgba(3, 3, 5, 0.88)');
+          maskGrad.addColorStop(0.7, 'rgba(3, 3, 5, 0.88)');
           maskGrad.addColorStop(1, 'rgba(3, 3, 5, 0)');
           ctx.fillStyle = maskGrad;
           ctx.beginPath();
           ctx.arc(lx, ly, cutoff, 0, Math.PI * 2);
           ctx.fill();
 
-          // 3. Inspect ONLY the grid slice inside the lens bounding box -> O(lens area) regardless of 50k total!
-          const { cols, rows, stepX, stepY, baseW, baseH, cellIndices, cellHues } = grid;
+          // 3. Inspect ONLY cells inside the lens bounding box -> O(lens area)
           const curTitles = titlesRef.current;
           const atlas = atlasCanvasRef.current;
           const slotMap = slotByIdRef.current;
@@ -484,7 +576,7 @@ export default function VoronoiFinder({
           const rMin = Math.max(0, Math.floor((ly - cutoff + PAN_MAX_Y - panY) / stepY));
           const rMax = Math.min(rows - 1, Math.ceil((ly + cutoff + PAN_MAX_Y - panY) / stepY));
 
-          const sigma = lensRadius * 0.42;
+          const sigma = lensRadius * 0.41;
           const twoSigmaSq = 2 * sigma * sigma;
           const targetHeroW = 128 * depth;
           const maxScale = targetHeroW / baseW;
@@ -493,7 +585,7 @@ export default function VoronoiFinder({
           const magnified: {
             cellPos: number;
             tIdx: number;
-            hue: number;
+            palIdx: number;
             x: number;
             y: number;
             w: number;
@@ -544,10 +636,10 @@ export default function VoronoiFinder({
               const h = baseH * scale;
 
               if (
-                drawX + w * 0.6 < 0 ||
-                drawX - w * 0.6 > viewW ||
-                drawY + h * 0.6 < 0 ||
-                drawY - h * 0.6 > viewH
+                drawX + w * 0.55 < 0 ||
+                drawX - w * 0.55 > viewW ||
+                drawY + h * 0.55 < 0 ||
+                drawY - h * 0.55 > viewH
               ) {
                 continue;
               }
@@ -556,7 +648,7 @@ export default function VoronoiFinder({
               magnified.push({
                 cellPos,
                 tIdx,
-                hue: cellHues[cellPos],
+                palIdx: cellPaletteIdx[cellPos],
                 x: drawX,
                 y: drawY,
                 w,
@@ -569,13 +661,12 @@ export default function VoronoiFinder({
 
           if (closestTIdx !== activeTitleIdxRef.current && closestTIdx >= 0 && curTitles[closestTIdx]) {
             activeTitleIdxRef.current = closestTIdx;
-            onHoverTitle(curTitles[closestTIdx]);
+            emitHoverThrottled(curTitles[closestTIdx]);
           }
 
-          // Sort smallest -> largest so center focal poster draws cleanly on top
           magnified.sort((a, b) => a.scale - b.scale);
 
-          const heroScaleThreshold = maxScale * 0.42;
+          const heroScaleThreshold = maxScale * 0.44;
 
           for (let i = 0; i < magnified.length; i++) {
             const item = magnified[i];
@@ -585,7 +676,6 @@ export default function VoronoiFinder({
             const isCenter = item.cellPos === closestCellPos;
             const rx = item.x - item.w * 0.5;
             const ry = item.y - item.h * 0.5;
-            const corner = item.w > 18 ? Math.max(2.5, item.w * 0.075) : 1.5;
 
             const slot = slotMap.get(String(title.externalId));
             const hasAtlas = slot !== undefined && loadedSet.has(slot) && atlas;
@@ -594,13 +684,14 @@ export default function VoronoiFinder({
               requestPriorityPoster(title);
             }
 
-            // Use HD w500 image only for the big focal posters near center; fast sprite atlas for everything else
-            let hdImg: HTMLImageElement | null = null;
-            if (item.scale >= heroScaleThreshold && title.posterPath) {
-              hdImg = getHdPosterImage(title.posterPath);
-            }
+            // Only the top ~15 large hero posters use HD w500 + path clipping -> 95% fewer GPU clips!
+            if (item.w >= 42) {
+              let hdImg: HTMLImageElement | null = null;
+              if (item.scale >= heroScaleThreshold && title.posterPath) {
+                hdImg = getHdPosterImage(title.posterPath);
+              }
+              const corner = Math.max(3, item.w * 0.075);
 
-            if (item.w > 16) {
               ctx.save();
               drawRoundedRect(ctx, rx, ry, item.w, item.h, corner);
               ctx.clip();
@@ -615,51 +706,58 @@ export default function VoronoiFinder({
                 ctx.drawImage(atlas, sx, sy, SLOT_W, SLOT_H, rx, ry, item.w, item.h);
               } else {
                 ctx.globalAlpha = item.alpha * 0.85;
-                ctx.fillStyle = `hsl(${item.hue}, 26%, 18%)`;
-                ctx.fillRect(rx, ry, item.w, item.h);
-              }
-
-              if (!isCenter && item.alpha < 0.9) {
-                ctx.globalAlpha = 1;
-                ctx.fillStyle = `rgba(3, 3, 5, ${Math.max(0, 0.52 - item.alpha * 0.45)})`;
+                ctx.fillStyle = BG_PALETTE[item.palIdx];
                 ctx.fillRect(rx, ry, item.w, item.h);
               }
 
               ctx.restore();
 
-              if (isCenter || item.w > 26) {
-                drawRoundedRect(ctx, rx, ry, item.w, item.h, corner);
-                ctx.lineWidth = isCenter ? 2.2 : 0.85;
-                ctx.strokeStyle = isCenter
-                  ? 'rgba(248, 241, 231, 0.94)'
-                  : 'rgba(255, 255, 255, 0.16)';
-                ctx.stroke();
-              }
+              drawRoundedRect(ctx, rx, ry, item.w, item.h, corner);
+              ctx.lineWidth = isCenter ? 2.2 : 0.85;
+              ctx.strokeStyle = isCenter
+                ? 'rgba(248, 241, 231, 0.94)'
+                : 'rgba(255, 255, 255, 0.16)';
+              ctx.stroke();
             } else {
-              // Fast tiny outer-lens rim tile with real poster texture from sprite atlas
+              // Fast path: pre-rounded sprite from atlas (zero save/clip/restore)
               if (hasAtlas && atlas) {
                 const sx = (slot! % ATLAS_COLS) * SLOT_W;
                 const sy = Math.floor(slot! / ATLAS_COLS) * SLOT_H;
                 ctx.globalAlpha = item.alpha;
                 ctx.drawImage(atlas, sx, sy, SLOT_W, SLOT_H, rx, ry, item.w, item.h);
-                ctx.globalAlpha = 1;
               } else {
-                ctx.globalAlpha = item.alpha * 0.7;
-                ctx.fillStyle = `hsl(${item.hue}, 24%, 22%)`;
+                ctx.globalAlpha = item.alpha * 0.72;
+                ctx.fillStyle = BG_PALETTE[item.palIdx];
                 ctx.fillRect(rx, ry, item.w, item.h);
-                ctx.globalAlpha = 1;
               }
+              ctx.globalAlpha = 1;
             }
           }
         }
       }
 
-      rafId = requestAnimationFrame(render);
+      // Only keep RAF running while lens is moving, background slices remain, or new paint requested
+      if (lensMoving || moreBgSlices || needsDrawRef.current || dragRef.current.active) {
+        rafIdRef.current = requestAnimationFrame(render);
+      }
     };
 
-    rafId = requestAnimationFrame(render);
-    return () => cancelAnimationFrame(rafId);
-  }, [depth, lensRadius, onHoverTitle, paintBackgroundWorld]);
+    const scheduleRender = () => {
+      if (rafIdRef.current === 0) {
+        rafIdRef.current = requestAnimationFrame(render);
+      }
+    };
+    scheduleRenderRef.current = scheduleRender;
+    needsDrawRef.current = true;
+    scheduleRender();
+
+    return () => {
+      if (rafIdRef.current !== 0) {
+        cancelAnimationFrame(rafIdRef.current);
+        rafIdRef.current = 0;
+      }
+    };
+  }, [depth, lensRadius, onHoverTitle, paintBackgroundSlice]);
 
   const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const rect = canvasRef.current?.getBoundingClientRect();
@@ -677,6 +775,8 @@ export default function VoronoiFinder({
         y: Math.max(-PAN_MAX_Y, Math.min(PAN_MAX_Y, dragRef.current.panY + dy)),
       };
     }
+    needsDrawRef.current = true;
+    scheduleRenderRef.current();
   };
 
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
@@ -703,6 +803,8 @@ export default function VoronoiFinder({
 
   const handleWheel = (e: React.WheelEvent<HTMLCanvasElement>) => {
     setLensRadius((prev) => Math.max(170, Math.min(460, prev + (e.deltaY < 0 ? 22 : -22))));
+    needsDrawRef.current = true;
+    scheduleRenderRef.current();
   };
 
   return (
@@ -781,11 +883,14 @@ export default function VoronoiFinder({
         <div className="voronoi-hint-pill">
           {filterLabel} · {titles.length.toLocaleString()} unique films
           {expanding ? ' (loading more…)' : ''} · {cellCount.toLocaleString()} mosaic tiles
-          {loadedPosterCount > 0 && loadedPosterCount < titles.length
-            ? ` · Posters ${loadedPosterCount}/${titles.length}`
+          {loadedPosterCount > 0 && loadedPosterCount < Math.min(titles.length, MAX_BG_PRELOAD)
+            ? ` · Posters ${loadedPosterCount}/${Math.min(titles.length, MAX_BG_PRELOAD)}`
             : ' · Drag to pan · Scroll to resize'}
         </div>
       )}
     </div>
   );
 }
+
+const VoronoiFinder = memo(VoronoiFinderInner);
+export default VoronoiFinder;

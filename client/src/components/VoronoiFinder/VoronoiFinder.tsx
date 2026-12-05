@@ -13,6 +13,8 @@ interface VoronoiFinderProps {
 }
 
 type DensityKey = '10k' | '25k' | '50k';
+type PerfMode = 'auto' | 'eco' | 'balanced' | 'ultra';
+type ResolvedTier = 'eco' | 'balanced' | 'ultra';
 
 interface DensityPreset {
   label: string;
@@ -20,6 +22,122 @@ interface DensityPreset {
   stepY: number;
   baseW: number;
   baseH: number;
+}
+
+interface TierConfig {
+  label: string;
+  defaultDensity: DensityKey;
+  dprCap: number;
+  heroClipMinW: number;
+  cutoffMult: number;
+  slicesPerFrame: number;
+  maxBgPreload: number;
+  maxConcurrentImg: number;
+}
+
+interface SystemProfile {
+  cores: number;
+  memoryGb: number | null;
+  gpuLabel: string;
+  gpuClass: 'software' | 'integrated' | 'dedicated';
+  recommendedTier: ResolvedTier;
+}
+
+const TIER_CONFIGS: Record<ResolvedTier, TierConfig> = {
+  eco: {
+    label: 'Eco',
+    defaultDensity: '10k',
+    dprCap: 1.0,
+    heroClipMinW: 62,
+    cutoffMult: 1.05,
+    slicesPerFrame: 6,
+    maxBgPreload: 1000,
+    maxConcurrentImg: 6,
+  },
+  balanced: {
+    label: 'Balanced',
+    defaultDensity: '25k',
+    dprCap: 1.25,
+    heroClipMinW: 44,
+    cutoffMult: 1.15,
+    slicesPerFrame: 10,
+    maxBgPreload: 1800,
+    maxConcurrentImg: 9,
+  },
+  ultra: {
+    label: 'Ultra',
+    defaultDensity: '25k',
+    dprCap: 1.5,
+    heroClipMinW: 36,
+    cutoffMult: 1.22,
+    slicesPerFrame: 14,
+    maxBgPreload: 2400,
+    maxConcurrentImg: 12,
+  },
+};
+
+function cleanGpuRendererLabel(raw: string): string {
+  if (!raw) return 'Hardware GPU';
+  const angleMatch = raw.match(/ANGLE\s*\((?:[^,]+,\s*)?([^,(]+)/i);
+  const extracted = angleMatch ? angleMatch[1].trim() : raw.trim();
+  return extracted.replace(/Direct3D.*|OpenGL.*|vs_\d+.*|ps_\d+.*/gi, '').trim().slice(0, 34) || 'GPU';
+}
+
+function detectSystemProfile(): SystemProfile {
+  if (typeof window === 'undefined') {
+    return {
+      cores: 4,
+      memoryGb: null,
+      gpuLabel: 'Default GPU',
+      gpuClass: 'integrated',
+      recommendedTier: 'balanced',
+    };
+  }
+
+  const cores = navigator.hardwareConcurrency || 4;
+  const memoryGb = typeof (navigator as any).deviceMemory === 'number'
+    ? (navigator as any).deviceMemory as number
+    : null;
+
+  let rawRenderer = '';
+  try {
+    const testCanvas = document.createElement('canvas');
+    testCanvas.width = 1;
+    testCanvas.height = 1;
+    const gl = testCanvas.getContext('webgl') || testCanvas.getContext('experimental-webgl');
+    if (gl && 'getParameter' in gl) {
+      const webgl = gl as WebGLRenderingContext;
+      const dbg = webgl.getExtension('WEBGL_debug_renderer_info');
+      rawRenderer = dbg
+        ? String(webgl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || '')
+        : String(webgl.getParameter(webgl.RENDERER) || '');
+      webgl.getExtension('WEBGL_lose_context')?.loseContext();
+    }
+  } catch {
+    rawRenderer = '';
+  }
+
+  let gpuClass: SystemProfile['gpuClass'] = 'integrated';
+  if (/swiftshader|llvmpipe|software|basic render/i.test(rawRenderer)) {
+    gpuClass = 'software';
+  } else if (/nvidia|geforce|rtx|gtx|quadro|radeon rx|radeon pro|amd radeon.*xt|apple m\d/i.test(rawRenderer)) {
+    gpuClass = 'dedicated';
+  }
+
+  let recommendedTier: ResolvedTier = 'balanced';
+  if (gpuClass === 'software' || cores <= 4 || (memoryGb !== null && memoryGb <= 4)) {
+    recommendedTier = 'eco';
+  } else if (gpuClass === 'dedicated' && cores >= 8 && (memoryGb === null || memoryGb >= 8)) {
+    recommendedTier = 'ultra';
+  }
+
+  return {
+    cores,
+    memoryGb,
+    gpuLabel: cleanGpuRendererLabel(rawRenderer),
+    gpuClass,
+    recommendedTier,
+  };
 }
 
 const DENSITY_PRESETS: Record<DensityKey, DensityPreset> = {
@@ -34,7 +152,6 @@ const SLOT_H = 36;
 const ATLAS_COLS = 100;
 const ATLAS_ROWS = 100;
 const MAX_ATLAS_SLOTS = ATLAS_COLS * ATLAS_ROWS;
-const MAX_BG_PRELOAD = 2000;
 
 const PAN_MAX_X = 480;
 const PAN_MAX_Y = 360;
@@ -118,10 +235,30 @@ function VoronoiFinderInner({
     moved: false,
   });
 
-  // Tuning controls
+  // Hardware-aware Adaptive Performance state (CPU / GPU / Live FPS)
+  const [sysProfile] = useState<SystemProfile>(() => detectSystemProfile());
+  const [perfMode, setPerfMode] = useState<PerfMode>('auto');
+  const [autoTier, setAutoTier] = useState<ResolvedTier>(() => sysProfile.recommendedTier);
+  const resolvedTier: ResolvedTier = perfMode === 'auto' ? autoTier : perfMode;
+  const tierConfig = TIER_CONFIGS[resolvedTier];
+  const tierConfigRef = useRef<TierConfig>(tierConfig);
+  tierConfigRef.current = tierConfig;
+  const perfModeRef = useRef<PerfMode>(perfMode);
+  perfModeRef.current = perfMode;
+  const autoTierRef = useRef<ResolvedTier>(autoTier);
+  autoTierRef.current = autoTier;
+
+  const [telemetry, setTelemetry] = useState<{ fps: number; frameMs: number; idle: boolean }>({
+    fps: 60,
+    frameMs: 0,
+    idle: true,
+  });
+  const [autoTuneNote, setAutoTuneNote] = useState<string>('');
+
+  // Tuning controls (initial density adapts automatically to detected CPU/GPU tier)
   const [depth, setDepth] = useState(1.05);
   const [lensRadius, setLensRadius] = useState(290);
-  const [density, setDensity] = useState<DensityKey>('25k');
+  const [density, setDensity] = useState<DensityKey>(() => TIER_CONFIGS[sysProfile.recommendedTier].defaultDensity);
   const [settingsOpen, setSettingsOpen] = useState(false);
 
   // Atlas + Background world buffer refs
@@ -191,16 +328,15 @@ function VoronoiFinderInner({
     scheduleRenderRef.current();
   }, [universeKey]);
 
-  // Throttled background poster atlas downloader (max 10 concurrent w92 fetches -> light CPU/network)
+  // Throttled background poster atlas downloader driven by active hardware/FPS tier
   useEffect(() => {
-    const MAX_CONCURRENT = 10;
-
     const pump = () => {
       const atlas = atlasCanvasRef.current;
       const atlasCtx = atlas?.getContext('2d');
       if (!atlasCtx) return;
 
-      while (inFlightCountRef.current < MAX_CONCURRENT) {
+      const maxConcurrent = tierConfigRef.current.maxConcurrentImg;
+      while (inFlightCountRef.current < maxConcurrent) {
         const nextTitle = priorityQueueRef.current.shift() || pendingQueueRef.current.shift();
         if (!nextTitle) break;
 
@@ -253,9 +389,10 @@ function VoronoiFinderInner({
     pumpLoaderRef.current = pump;
   }, []);
 
-  // Register newly arrived titles into atlas slots and preload up to MAX_BG_PRELOAD background posters
+  // Register newly arrived titles into atlas slots and preload up to tier's maxBgPreload
   useEffect(() => {
     let added = 0;
+    const preloadCap = tierConfigRef.current.maxBgPreload;
     for (const t of titles) {
       const key = String(t.externalId);
       if (!slotByIdRef.current.has(key)) {
@@ -265,7 +402,7 @@ function VoronoiFinderInner({
         }
       }
       if (
-        bgQueuedCountRef.current < MAX_BG_PRELOAD &&
+        bgQueuedCountRef.current < preloadCap &&
         !queuedIdsRef.current.has(key) &&
         t.posterPath
       ) {
@@ -278,7 +415,7 @@ function VoronoiFinderInner({
     if (added > 0) {
       pumpLoaderRef.current();
     }
-  }, [titles, universeKey]);
+  }, [titles, universeKey, resolvedTier]);
 
   const requestPriorityPoster = (title: NormalizedTitle) => {
     const key = String(title.externalId);
@@ -418,7 +555,7 @@ function VoronoiFinderInner({
       bgCtx.fillRect(0, 0, grid.worldW, grid.worldH);
     }
 
-    const endRow = Math.min(grid.rows, startRow + 12);
+    const endRow = Math.min(grid.rows, startRow + tierConfigRef.current.slicesPerFrame);
     const curTitles = titlesRef.current;
     const slotMap = slotByIdRef.current;
     const loadedSet = loadedSlotsRef.current;
@@ -481,12 +618,28 @@ function VoronoiFinderInner({
       }
     };
 
+    let prevActiveAt = 0;
+    let fpsSum = 0;
+    let frameMsSum = 0;
+    let sampleCount = 0;
+    let lastTelemetryAt = performance.now();
+    let lowFpsStreak = 0;
+    let idleTimer: number | null = null;
+
     const render = (now: number) => {
       rafIdRef.current = 0;
+      const frameStart = performance.now();
       const canvas = canvasRef.current;
       const grid = gridRef.current;
 
       if (!canvas || !grid) return;
+
+      if (idleTimer !== null) {
+        window.clearTimeout(idleTimer);
+        idleTimer = null;
+      }
+
+      const activeTierCfg = tierConfigRef.current;
 
       // Kick off a new sliced background pass at most every 900ms (or immediately when queue finishes)
       const queueDone =
@@ -523,11 +676,13 @@ function VoronoiFinderInner({
         currentLensRef.current.y = targetLensRef.current.y;
       }
 
+      const isActiveFrame = lensMoving || dragRef.current.active || needsDrawRef.current;
+
       if (needsDrawRef.current) {
         needsDrawRef.current = false;
 
-        // Cap DPR at 1.5 so 4K/Retina laptops keep crisp lines with less fillrate overhead
-        const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+        // Tier-aware DPR cap balances sharpness vs GPU fillrate
+        const dpr = Math.min(window.devicePixelRatio || 1, activeTierCfg.dprCap);
         const { viewW, viewH, cols, rows, stepX, stepY, baseW, baseH, cellIndices, cellPaletteIdx } = grid;
         const targetW = Math.floor(viewW * dpr);
         const targetH = Math.floor(viewH * dpr);
@@ -555,7 +710,7 @@ function VoronoiFinderInner({
           }
 
           // 2. Soft dark dome mask behind the fisheye bulge
-          const cutoff = lensRadius * 1.18;
+          const cutoff = lensRadius * activeTierCfg.cutoffMult;
           const maskGrad = ctx.createRadialGradient(lx, ly, lensRadius * 0.14, lx, ly, cutoff);
           maskGrad.addColorStop(0, 'rgba(3, 3, 5, 0.96)');
           maskGrad.addColorStop(0.7, 'rgba(3, 3, 5, 0.88)');
@@ -667,6 +822,7 @@ function VoronoiFinderInner({
           magnified.sort((a, b) => a.scale - b.scale);
 
           const heroScaleThreshold = maxScale * 0.44;
+          const heroClipMinW = activeTierCfg.heroClipMinW;
 
           for (let i = 0; i < magnified.length; i++) {
             const item = magnified[i];
@@ -684,8 +840,8 @@ function VoronoiFinderInner({
               requestPriorityPoster(title);
             }
 
-            // Only the top ~15 large hero posters use HD w500 + path clipping -> 95% fewer GPU clips!
-            if (item.w >= 42) {
+            // Tier-controlled hero path clipping
+            if (item.w >= heroClipMinW) {
               let hdImg: HTMLImageElement | null = null;
               if (item.scale >= heroScaleThreshold && title.posterPath) {
                 hdImg = getHdPosterImage(title.posterPath);
@@ -736,9 +892,61 @@ function VoronoiFinderInner({
         }
       }
 
+      // Track live active FPS + JS frame cost and auto-adapt quality if FPS dips in Auto mode
+      const renderMs = performance.now() - frameStart;
+      if (isActiveFrame) {
+        if (prevActiveAt > 0) {
+          const dt = now - prevActiveAt;
+          if (dt > 4 && dt < 220) {
+            fpsSum += Math.min(144, 1000 / dt);
+            frameMsSum += renderMs;
+            sampleCount += 1;
+          }
+        }
+        prevActiveAt = now;
+
+        if (now - lastTelemetryAt >= 480 && sampleCount > 0) {
+          const avgFps = Math.max(1, Math.round(fpsSum / sampleCount));
+          const avgMs = Math.round((frameMsSum / sampleCount) * 10) / 10;
+          setTelemetry({ fps: avgFps, frameMs: avgMs, idle: false });
+
+          if (perfModeRef.current === 'auto') {
+            if (avgFps < 30 || avgMs > 24) {
+              lowFpsStreak += 1;
+              if (lowFpsStreak >= 2) {
+                lowFpsStreak = 0;
+                const cur = autoTierRef.current;
+                if (cur === 'ultra') {
+                  setAutoTier('balanced');
+                  setDensity(TIER_CONFIGS.balanced.defaultDensity);
+                  setAutoTuneNote(`Auto-stepped to Balanced (${avgFps} FPS)`);
+                } else if (cur === 'balanced') {
+                  setAutoTier('eco');
+                  setDensity(TIER_CONFIGS.eco.defaultDensity);
+                  setAutoTuneNote(`Auto-stepped to Eco (${avgFps} FPS)`);
+                }
+              }
+            } else {
+              lowFpsStreak = 0;
+            }
+          }
+
+          fpsSum = 0;
+          frameMsSum = 0;
+          sampleCount = 0;
+          lastTelemetryAt = now;
+        }
+      } else {
+        prevActiveAt = 0;
+      }
+
       // Only keep RAF running while lens is moving, background slices remain, or new paint requested
       if (lensMoving || moreBgSlices || needsDrawRef.current || dragRef.current.active) {
         rafIdRef.current = requestAnimationFrame(render);
+      } else {
+        idleTimer = window.setTimeout(() => {
+          setTelemetry((prev) => (prev.idle ? prev : { ...prev, idle: true }));
+        }, 400);
       }
     };
 
@@ -756,8 +964,11 @@ function VoronoiFinderInner({
         cancelAnimationFrame(rafIdRef.current);
         rafIdRef.current = 0;
       }
+      if (idleTimer !== null) {
+        window.clearTimeout(idleTimer);
+      }
     };
-  }, [depth, lensRadius, onHoverTitle, paintBackgroundSlice]);
+  }, [depth, lensRadius, resolvedTier, onHoverTitle, paintBackgroundSlice]);
 
   const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const rect = canvasRef.current?.getBoundingClientRect();
@@ -867,24 +1078,99 @@ function VoronoiFinderInner({
                 ))}
               </div>
             </div>
+
+            <div className="voronoi-setting-sep" />
+
+            <div className="voronoi-setting-row">
+              <span>Perf Mode</span>
+              <div className="voronoi-density-pills">
+                {(['auto', 'eco', 'balanced', 'ultra'] as PerfMode[]).map((mode) => (
+                  <button
+                    key={mode}
+                    type="button"
+                    className={`voronoi-density-btn ${perfMode === mode ? 'active' : ''}`}
+                    onClick={() => {
+                      setPerfMode(mode);
+                      setAutoTuneNote('');
+                      const targetTier = mode === 'auto' ? sysProfile.recommendedTier : mode;
+                      if (mode === 'auto') setAutoTier(sysProfile.recommendedTier);
+                      setDensity(TIER_CONFIGS[targetTier].defaultDensity);
+                    }}
+                  >
+                    {mode === 'auto' ? 'Auto' : TIER_CONFIGS[mode].label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="voronoi-telemetry-box">
+              <div className="voronoi-tele-line">
+                <span>CPU / RAM</span>
+                <strong>
+                  {sysProfile.cores} cores
+                  {sysProfile.memoryGb ? ` · ${sysProfile.memoryGb} GB` : ''}
+                </strong>
+              </div>
+              <div className="voronoi-tele-line">
+                <span>GPU</span>
+                <strong title={sysProfile.gpuLabel}>{sysProfile.gpuLabel}</strong>
+              </div>
+              <div className="voronoi-tele-line">
+                <span>Live FPS</span>
+                <strong
+                  className={
+                    telemetry.idle
+                      ? 'tele-idle'
+                      : telemetry.fps >= 45
+                      ? 'tele-good'
+                      : telemetry.fps >= 30
+                      ? 'tele-warn'
+                      : 'tele-low'
+                  }
+                >
+                  {telemetry.idle
+                    ? `Idle (0% GPU) · ${tierConfig.label}`
+                    : `${telemetry.fps} FPS (${telemetry.frameMs} ms) · ${tierConfig.label}`}
+                </strong>
+              </div>
+              {autoTuneNote && <div className="voronoi-autotune-note">⚡ {autoTuneNote}</div>}
+            </div>
           </div>
         )}
-        <button
-          type="button"
-          className={`voronoi-gear-btn ${settingsOpen ? 'active' : ''}`}
-          onClick={() => setSettingsOpen((o) => !o)}
-          title="Adjust lens depth, size & density"
-        >
-          ⚙
-        </button>
+        <div className="voronoi-gear-row">
+          {!settingsOpen && (
+            <span
+              className={`voronoi-fps-chip ${
+                telemetry.idle
+                  ? 'idle'
+                  : telemetry.fps >= 45
+                  ? 'good'
+                  : telemetry.fps >= 30
+                  ? 'warn'
+                  : 'low'
+              }`}
+              title={`Active profile: ${tierConfig.label} (${sysProfile.cores} cores, ${sysProfile.gpuLabel})`}
+            >
+              {telemetry.idle ? `${tierConfig.label} · Idle` : `${telemetry.fps} FPS`}
+            </span>
+          )}
+          <button
+            type="button"
+            className={`voronoi-gear-btn ${settingsOpen ? 'active' : ''}`}
+            onClick={() => setSettingsOpen((o) => !o)}
+            title="Lens, system hardware & FPS settings"
+          >
+            ⚙
+          </button>
+        </div>
       </div>
 
       {!pinnedActive && (
         <div className="voronoi-hint-pill">
           {filterLabel} · {titles.length.toLocaleString()} unique films
           {expanding ? ' (loading more…)' : ''} · {cellCount.toLocaleString()} mosaic tiles
-          {loadedPosterCount > 0 && loadedPosterCount < Math.min(titles.length, MAX_BG_PRELOAD)
-            ? ` · Posters ${loadedPosterCount}/${Math.min(titles.length, MAX_BG_PRELOAD)}`
+          {loadedPosterCount > 0 && loadedPosterCount < Math.min(titles.length, tierConfig.maxBgPreload)
+            ? ` · Posters ${loadedPosterCount}/${Math.min(titles.length, tierConfig.maxBgPreload)}`
             : ' · Drag to pan · Scroll to resize'}
         </div>
       )}

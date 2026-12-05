@@ -1093,6 +1093,74 @@
   color: #ffffff;
 }
 
+.voronoi-setting-sep {
+  height: 1px;
+  background: rgba(255, 255, 255, 0.1);
+  margin: 2px 0;
+}
+
+.voronoi-telemetry-box {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 7px 9px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 0.7rem;
+}
+
+.voronoi-tele-line {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  color: #a89f91;
+}
+
+.voronoi-tele-line strong {
+  color: #f8f1e7;
+  font-weight: 600;
+  max-width: 175px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.voronoi-tele-line strong.tele-good { color: #6ee7b7; }
+.voronoi-tele-line strong.tele-warn { color: #fcd34d; }
+.voronoi-tele-line strong.tele-low  { color: #fca5a5; }
+.voronoi-tele-line strong.tele-idle { color: #9ca3af; }
+
+.voronoi-autotune-note {
+  margin-top: 2px;
+  font-size: 0.68rem;
+  color: #fcd34d;
+}
+
+.voronoi-gear-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.voronoi-fps-chip {
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(12, 12, 16, 0.85);
+  backdrop-filter: blur(10px);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: #d9ccba;
+  pointer-events: none;
+}
+
+.voronoi-fps-chip.good { color: #6ee7b7; border-color: rgba(110, 231, 183, 0.3); }
+.voronoi-fps-chip.warn { color: #fcd34d; border-color: rgba(252, 211, 77, 0.35); }
+.voronoi-fps-chip.low  { color: #fca5a5; border-color: rgba(252, 165, 165, 0.4); }
+.voronoi-fps-chip.idle { color: #a89f91; }
+
 /* Compact Floating Industry & Era Selector Bar */
 .ntw-universe-bar {
   position: absolute;

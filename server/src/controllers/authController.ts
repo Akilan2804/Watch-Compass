@@ -84,13 +84,14 @@ export const register = async (req: Request, res: Response): Promise<void> => {
           },
         });
 
-        if (error && isNetworkOrDnsError(error)) {
-          console.warn('⚠️ Supabase unreachable during registration, using resilient fallback:', error.message);
+        const isSupaEmailRateLimit = Boolean(error && /rate limit|too many requests/i.test(error.message || ''));
+        if (error && (isNetworkOrDnsError(error) || isSupaEmailRateLimit)) {
+          console.warn('⚠️ Supabase unavailable/rate-limited during registration, using resilient fallback:', error.message);
           useLocalFallback = true;
         } else if (error || !data?.user) {
           const msg = error?.message || 'Registration failed.';
           const isDuplicate = /already|exists|registered/i.test(msg);
-          res.status(isDuplicate ? 400 : 500).json({
+          res.status(isDuplicate ? 400 : 400).json({
             success: false,
             message: isDuplicate ? 'Email already registered.' : msg,
           });
@@ -220,21 +221,21 @@ export const login = async (req: Request, res: Response): Promise<void> => {
           }
 
           if (error || !data?.user) {
-            res.status(401).json({ success: false, message: 'Invalid email or password.' });
+            // Check local/Mongo fallback for accounts created during Supabase rate limits or demo clicks
+            useLocalFallback = true;
+          } else {
+            const u = data.user;
+            const resolvedName = (u.user_metadata?.name as string) || u.email?.split('@')[0] || 'User';
+            const token = createToken(u.id, resolvedName, u.email);
+            setCookieToken(res, token);
+
+            res.json({
+              success: true,
+              message: 'Logged in successfully.',
+              user: formatSupabaseUser(u),
+            });
             return;
           }
-
-          const u = data.user;
-          const resolvedName = (u.user_metadata?.name as string) || u.email?.split('@')[0] || 'User';
-          const token = createToken(u.id, resolvedName, u.email);
-          setCookieToken(res, token);
-
-          res.json({
-            success: true,
-            message: 'Logged in successfully.',
-            user: formatSupabaseUser(u),
-          });
-          return;
         }
       } catch (supaErr) {
         if (isNetworkOrDnsError(supaErr)) {

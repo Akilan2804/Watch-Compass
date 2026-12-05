@@ -161,9 +161,9 @@ export const addToLibrary = async (req: AuthRequest, res: Response): Promise<voi
       posterPath: posterPath || '',
     });
     res.json({ success: true, message: 'Added to library.', entry: localEntry });
-  } catch (err) {
-    console.error(err);
-    res.status(500).json({ success: false, message: 'Failed to add to library.' });
+  } catch (err: any) {
+    console.error('addToLibrary error:', err);
+    res.status(500).json({ success: false, message: err?.message || 'Failed to add to library.' });
   }
 };
 

@@ -1099,6 +1099,45 @@
   margin: 2px 0;
 }
 
+.voronoi-setting-col {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.voronoi-setting-label {
+  font-size: 0.76rem;
+  color: #d9ccba;
+}
+
+.voronoi-density-pills.wrap {
+  flex-wrap: wrap;
+}
+
+.voronoi-tech-toggle {
+  margin-top: 3px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: rgba(217, 204, 186, 0.6);
+  font-size: 0.66rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.voronoi-tech-toggle:hover {
+  color: #f8f1e7;
+}
+
+.voronoi-tech-details {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin-top: 4px;
+  padding-top: 5px;
+  border-top: 1px dashed rgba(255, 255, 255, 0.1);
+}
+
 .voronoi-telemetry-box {
   display: flex;
   flex-direction: column;

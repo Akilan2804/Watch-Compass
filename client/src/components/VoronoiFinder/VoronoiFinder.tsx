@@ -45,7 +45,7 @@ interface SystemProfile {
 
 const TIER_CONFIGS: Record<ResolvedTier, TierConfig> = {
   eco: {
-    label: 'Eco',
+    label: 'Battery Saver',
     defaultDensity: '10k',
     dprCap: 1.0,
     heroClipMinW: 62,
@@ -55,7 +55,7 @@ const TIER_CONFIGS: Record<ResolvedTier, TierConfig> = {
     maxConcurrentImg: 6,
   },
   balanced: {
-    label: 'Balanced',
+    label: 'Standard',
     defaultDensity: '25k',
     dprCap: 1.25,
     heroClipMinW: 44,
@@ -65,7 +65,7 @@ const TIER_CONFIGS: Record<ResolvedTier, TierConfig> = {
     maxConcurrentImg: 9,
   },
   ultra: {
-    label: 'Ultra',
+    label: 'High Detail',
     defaultDensity: '25k',
     dprCap: 1.5,
     heroClipMinW: 36,
@@ -260,6 +260,7 @@ function VoronoiFinderInner({
   const [lensRadius, setLensRadius] = useState(290);
   const [density, setDensity] = useState<DensityKey>(() => TIER_CONFIGS[sysProfile.recommendedTier].defaultDensity);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [showTechDetails, setShowTechDetails] = useState(false);
 
   // Atlas + Background world buffer refs
   const atlasCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -919,11 +920,11 @@ function VoronoiFinderInner({
                 if (cur === 'ultra') {
                   setAutoTier('balanced');
                   setDensity(TIER_CONFIGS.balanced.defaultDensity);
-                  setAutoTuneNote(`Auto-stepped to Balanced (${avgFps} FPS)`);
+                  setAutoTuneNote('Lowered detail automatically so scrolling stays smooth.');
                 } else if (cur === 'balanced') {
                   setAutoTier('eco');
                   setDensity(TIER_CONFIGS.eco.defaultDensity);
-                  setAutoTuneNote(`Auto-stepped to Eco (${avgFps} FPS)`);
+                  setAutoTuneNote('Switched to Battery Saver automatically to prevent lag.');
                 }
               }
             } else {
@@ -1042,7 +1043,7 @@ function VoronoiFinderInner({
         {settingsOpen && (
           <div className="voronoi-settings-popover">
             <div className="voronoi-setting-row">
-              <span>Lens Depth</span>
+              <span>Zoom Strength</span>
               <input
                 type="range"
                 min="0.5"
@@ -1053,7 +1054,7 @@ function VoronoiFinderInner({
               />
             </div>
             <div className="voronoi-setting-row">
-              <span>Lens Size</span>
+              <span>Zoom Area</span>
               <input
                 type="range"
                 min="170"
@@ -1064,7 +1065,7 @@ function VoronoiFinderInner({
               />
             </div>
             <div className="voronoi-setting-row">
-              <span>Density</span>
+              <span>Wall Size</span>
               <div className="voronoi-density-pills">
                 {(['10k', '25k', '50k'] as DensityKey[]).map((key) => (
                   <button
@@ -1081,9 +1082,9 @@ function VoronoiFinderInner({
 
             <div className="voronoi-setting-sep" />
 
-            <div className="voronoi-setting-row">
-              <span>Perf Mode</span>
-              <div className="voronoi-density-pills">
+            <div className="voronoi-setting-col">
+              <span className="voronoi-setting-label">Smoothness</span>
+              <div className="voronoi-density-pills wrap">
                 {(['auto', 'eco', 'balanced', 'ultra'] as PerfMode[]).map((mode) => (
                   <button
                     key={mode}
@@ -1105,60 +1106,80 @@ function VoronoiFinderInner({
 
             <div className="voronoi-telemetry-box">
               <div className="voronoi-tele-line">
-                <span>CPU / RAM</span>
-                <strong>
-                  {sysProfile.cores} cores
-                  {sysProfile.memoryGb ? ` · ${sysProfile.memoryGb} GB` : ''}
-                </strong>
-              </div>
-              <div className="voronoi-tele-line">
-                <span>GPU</span>
-                <strong title={sysProfile.gpuLabel}>{sysProfile.gpuLabel}</strong>
-              </div>
-              <div className="voronoi-tele-line">
-                <span>Live FPS</span>
+                <span>Experience</span>
                 <strong
                   className={
-                    telemetry.idle
-                      ? 'tele-idle'
-                      : telemetry.fps >= 45
+                    telemetry.idle || telemetry.fps >= 45
                       ? 'tele-good'
                       : telemetry.fps >= 30
                       ? 'tele-warn'
                       : 'tele-low'
                   }
                 >
-                  {telemetry.idle
-                    ? `Idle (0% GPU) · ${tierConfig.label}`
-                    : `${telemetry.fps} FPS (${telemetry.frameMs} ms) · ${tierConfig.label}`}
+                  {telemetry.idle || telemetry.fps >= 45
+                    ? `Smooth (${tierConfig.label})`
+                    : telemetry.fps >= 30
+                    ? `Slightly Heavy (${tierConfig.label})`
+                    : 'Slowdown — try Battery Saver'}
                 </strong>
               </div>
-              {autoTuneNote && <div className="voronoi-autotune-note">⚡ {autoTuneNote}</div>}
+              <div className="voronoi-tele-line">
+                <span>Your Device</span>
+                <strong>
+                  {sysProfile.recommendedTier === 'ultra'
+                    ? 'High-power device'
+                    : sysProfile.recommendedTier === 'eco'
+                    ? 'Power-saving device'
+                    : 'Standard device'}
+                </strong>
+              </div>
+              {autoTuneNote && <div className="voronoi-autotune-note">✨ {autoTuneNote}</div>}
+
+              <button
+                type="button"
+                className="voronoi-tech-toggle"
+                onClick={() => setShowTechDetails((v) => !v)}
+              >
+                {showTechDetails ? 'Hide technical info ▴' : 'Show technical info ▾'}
+              </button>
+
+              {showTechDetails && (
+                <div className="voronoi-tech-details">
+                  <div className="voronoi-tele-line">
+                    <span>CPU / RAM</span>
+                    <strong>
+                      {sysProfile.cores} cores
+                      {sysProfile.memoryGb ? ` · ${sysProfile.memoryGb} GB` : ''}
+                    </strong>
+                  </div>
+                  <div className="voronoi-tele-line">
+                    <span>GPU</span>
+                    <strong title={sysProfile.gpuLabel}>{sysProfile.gpuLabel}</strong>
+                  </div>
+                  <div className="voronoi-tele-line">
+                    <span>Render</span>
+                    <strong>
+                      {telemetry.idle ? 'Idle (0%)' : `${telemetry.fps} FPS (${telemetry.frameMs} ms)`}
+                    </strong>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         )}
         <div className="voronoi-gear-row">
-          {!settingsOpen && (
+          {!settingsOpen && (autoTuneNote || (!telemetry.idle && telemetry.fps < 30)) && (
             <span
-              className={`voronoi-fps-chip ${
-                telemetry.idle
-                  ? 'idle'
-                  : telemetry.fps >= 45
-                  ? 'good'
-                  : telemetry.fps >= 30
-                  ? 'warn'
-                  : 'low'
-              }`}
-              title={`Active profile: ${tierConfig.label} (${sysProfile.cores} cores, ${sysProfile.gpuLabel})`}
+              className={`voronoi-fps-chip ${telemetry.fps < 30 ? 'warn' : 'idle'}`}
             >
-              {telemetry.idle ? `${tierConfig.label} · Idle` : `${telemetry.fps} FPS`}
+              {telemetry.fps < 30 ? '⚡ Optimizing smoothness…' : `✨ ${tierConfig.label}`}
             </span>
           )}
           <button
             type="button"
             className={`voronoi-gear-btn ${settingsOpen ? 'active' : ''}`}
             onClick={() => setSettingsOpen((o) => !o)}
-            title="Lens, system hardware & FPS settings"
+            title="Display & smoothness settings"
           >
             ⚙
           </button>

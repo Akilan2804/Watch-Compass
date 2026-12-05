@@ -12,6 +12,12 @@ import {
   markLocalEpisode,
 } from '../services/localUserStore';
 
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function extractExternalId(idParam: string): string {
+  return idParam.replace(/^(tmdb-movie-|tmdb-series-|anilist-anime-|curated-\w+-)/, '');
+}
+
 const mapSupabaseEntry = (row: any) => ({
   _id: row.id,
   id: row.id,
@@ -174,10 +180,13 @@ export const updateLibraryEntry = async (req: AuthRequest, res: Response): Promi
       if (updates.notes !== undefined) payload.notes = updates.notes;
       if (updates.watchedEpisodes !== undefined) payload.watched_episodes = updates.watchedEpisodes;
 
+      const matchCol = UUID_REGEX.test(id) ? 'id' : 'external_id';
+      const matchVal = matchCol === 'id' ? id : extractExternalId(id);
+
       let { data, error } = await supabase
         .from('library_entries')
         .update(payload)
-        .eq('id', id)
+        .eq(matchCol, matchVal)
         .eq('user_id', userId)
         .select()
         .single();
@@ -186,7 +195,7 @@ export const updateLibraryEntry = async (req: AuthRequest, res: Response): Promi
         ({ data, error } = await supabase
           .from('library_entries')
           .update({ ...payload, status: 'on_hold' })
-          .eq('id', id)
+          .eq(matchCol, matchVal)
           .eq('user_id', userId)
           .select()
           .single());
@@ -239,15 +248,17 @@ export const removeFromLibrary = async (req: AuthRequest, res: Response): Promis
     const userId = String((req.user as any).id || (req.user as any)._id);
 
     if (supabase) {
+      const matchCol = UUID_REGEX.test(id) ? 'id' : 'external_id';
+      const matchVal = matchCol === 'id' ? id : extractExternalId(id);
+
       const { data, error } = await supabase
         .from('library_entries')
         .delete()
-        .eq('id', id)
+        .eq(matchCol, matchVal)
         .eq('user_id', userId)
-        .select()
-        .single();
+        .select();
 
-      if (!error && data) {
+      if (!error && Array.isArray(data) && data.length > 0) {
         res.json({ success: true, message: 'Removed from library.' });
         return;
       }

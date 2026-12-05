@@ -191,20 +191,37 @@ export function useMyList() {
             title: title.title,
             posterPath: title.posterPath,
           })
+          .then((res) => {
+            const dbId = res.data?.entry?.id || res.data?.entry?._id;
+            if (!dbId) return;
+            const latest = readList(key).map((item) =>
+              item.externalId === extId ? { ...item, id: String(dbId) } : item
+            );
+            writeList(key, latest);
+            setList(latest);
+          })
           .catch(() => {});
       }
     },
     [user]
   );
 
-  const updateStatus = useCallback((externalId: string, status: MyListStatus) => {
-    const key = storageKeyRef.current;
-    const extId = String(externalId);
-    const current = readList(key);
-    const next = current.map((item) => (item.externalId === extId ? { ...item, status } : item));
-    writeList(key, next);
-    setList(next);
-  }, []);
+  const updateStatus = useCallback(
+    (externalId: string, status: MyListStatus) => {
+      const key = storageKeyRef.current;
+      const extId = String(externalId);
+      const current = readList(key);
+      const target = current.find((item) => item.externalId === extId);
+      const next = current.map((item) => (item.externalId === extId ? { ...item, status } : item));
+      writeList(key, next);
+      setList(next);
+
+      if (user) {
+        libraryAPI.update(target?.id || extId, { status }).catch(() => {});
+      }
+    },
+    [user]
+  );
 
   const removeFromList = useCallback(
     (externalId: string) => {
@@ -216,8 +233,8 @@ export function useMyList() {
       writeList(key, next);
       setList(next);
 
-      if (user && target?.id) {
-        libraryAPI.remove(target.id).catch(() => {});
+      if (user) {
+        libraryAPI.remove(target?.id || extId).catch(() => {});
       }
     },
     [user]

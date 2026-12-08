@@ -85,9 +85,11 @@ export const preferenceFinder = async (req: Request, res: Response): Promise<voi
       sort,       // rating | popularity | release_date
       provider,   // netflix | prime | disney | apple | crunchyroll | max
       page = '1',
+      batchSize = '1',
     } = req.query as Record<string, string>;
 
-    const pageNum = parseInt(page);
+    const pageNum = Math.max(1, parseInt(page, 10) || 1);
+    const pagesPerBatch = Math.min(25, Math.max(1, parseInt(batchSize || '1', 10) || 1));
     const minRatingNum = parseFloat(minRating || '0');
     const runtimeRange = runtime ? RUNTIME[runtime] : {};
 
@@ -148,13 +150,16 @@ export const preferenceFinder = async (req: Request, res: Response): Promise<voi
         durationLesser: runtimeRange.max ? runtimeRange.max / 60 : undefined, // AniList uses minutes per episode
         countryOfOrigin: anilistCountry,
       };
+      const anilistPagesCount = Math.min(pagesPerBatch, 5);
       const data = await discoverAnilist({
         ...baseAnilistParams,
         genres: anilistGenres.length ? anilistGenres : undefined,
         page: pageNum,
+        perPage: pagesPerBatch > 1 ? 50 : 20,
       });
 
       let results = ((data as any)?.Page?.media || []).map(normalizeAnilist);
+      const pageInfo = (data as any)?.Page?.pageInfo || {};
 
       // If strict multi-genre AND returned too few anime, widen to primary genre
       if (results.length < 5 && anilistGenres.length > 1) {
@@ -163,13 +168,39 @@ export const preferenceFinder = async (req: Request, res: Response): Promise<voi
             ...baseAnilistParams,
             genres: [anilistGenres[0]],
             page: pageNum,
+            perPage: pagesPerBatch > 1 ? 50 : 20,
           });
           results = [...results, ...(((wider as any)?.Page?.media || []).map(normalizeAnilist))];
         } catch {}
       }
 
-      // If fewer than 20 results, fetch next page to ensure 20 recommendations
-      if (results.length < 20) {
+      // Fetch extra batch pages if requested and available
+      const endAniPage = pageNum + anilistPagesCount - 1;
+      if (pagesPerBatch > 1 && pageInfo.hasNextPage) {
+        const extraPromises: Promise<any>[] = [];
+        for (let p = pageNum + 1; p <= endAniPage; p++) {
+          extraPromises.push(
+            discoverAnilist({
+              ...baseAnilistParams,
+              genres: anilistGenres.length ? anilistGenres : undefined,
+              page: p,
+              perPage: 50,
+            })
+          );
+        }
+        const settledAni = await Promise.allSettled(extraPromises);
+        const seenAni = new Set(results.map((r: any) => String(r.externalId)));
+        for (const s of settledAni) {
+          if (s.status !== 'fulfilled') continue;
+          for (const raw of (s.value as any)?.Page?.media || []) {
+            const norm = normalizeAnilist(raw);
+            if (!seenAni.has(String(norm.externalId))) {
+              seenAni.add(String(norm.externalId));
+              results.push(norm);
+            }
+          }
+        }
+      } else if (results.length < 20) {
         try {
           const data2 = await discoverAnilist({
             ...baseAnilistParams,
@@ -191,8 +222,21 @@ export const preferenceFinder = async (req: Request, res: Response): Promise<voi
         });
       }
 
-      results = results.slice(0, 20);
-      res.json({ success: true, results, totalResults: results.length, page: pageNum });
+      if (pagesPerBatch === 1) {
+        results = results.slice(0, 20);
+      }
+      const nextAniPage = endAniPage + 1;
+      const hasMoreAni = Boolean(pageInfo.hasNextPage) && (!pageInfo.lastPage || nextAniPage <= pageInfo.lastPage);
+      res.json({
+        success: true,
+        results,
+        totalResults: results.length,
+        totalAvailable: pageInfo.total || results.length,
+        totalPages: pageInfo.lastPage || 1,
+        page: pageNum,
+        nextPage: hasMoreAni ? nextAniPage : null,
+        hasMore: hasMoreAni,
+      });
       return;
     }
 
@@ -263,6 +307,7 @@ export const preferenceFinder = async (req: Request, res: Response): Promise<voi
     }
 
     // For specific languages (e.g., Kollywood Tamil TV shows or regional cinema), relax vote count if initial matches are sparse
+    let usedRelaxedVotes = false;
     if (lang && results.length < 10) {
       try {
         const relaxedVotesData = await discoverTMDB({
@@ -271,12 +316,46 @@ export const preferenceFinder = async (req: Request, res: Response): Promise<voi
           minVotes: isMovie ? 2 : 0,
           page: pageNum,
         });
-        appendUnique(filterStrictType(relaxedVotesData.results || []));
+        const relaxedResults = filterStrictType(relaxedVotesData.results || []);
+        if (relaxedResults.length > results.length) {
+          usedRelaxedVotes = true;
+          if ((relaxedVotesData.total_results || 0) > (data.total_results || 0)) {
+            data = relaxedVotesData;
+          }
+        }
+        appendUnique(relaxedResults);
       } catch {}
     }
 
-    // If fewer than 20 items returned from TMDB, fetch page 2 so user consistently gets 20 recommendations
-    if (results.length < 20 && (data.total_pages || 1) > pageNum) {
+    const effectiveTotalPages = Math.min(500, data.total_pages || 1);
+    const maxBatchEnd = pagesPerBatch > 1
+      ? Math.min(effectiveTotalPages, pageNum + pagesPerBatch - 1)
+      : pageNum;
+
+    // Fetch multi-page batch concurrently in polite waves of 6 so each request loads hundreds cleanly
+    if (maxBatchEnd > pageNum) {
+      const batchPages: number[] = [];
+      for (let p = pageNum + 1; p <= maxBatchEnd; p++) {
+        batchPages.push(p);
+      }
+      for (let i = 0; i < batchPages.length; i += 6) {
+        const wave = batchPages.slice(i, i + 6).map((p) =>
+          discoverTMDB({
+            ...baseTmdbParams,
+            genres: effectiveGenres,
+            ...(usedRelaxedVotes ? { minVotes: isMovie ? 2 : 0 } : {}),
+            page: p,
+          })
+        );
+        const settled = await Promise.allSettled(wave);
+        for (const s of settled) {
+          if (s.status === 'fulfilled' && s.value?.results) {
+            appendUnique(filterStrictType(s.value.results));
+          }
+        }
+        if (i + 6 < batchPages.length) await sleep(60);
+      }
+    } else if (results.length < 20 && effectiveTotalPages > pageNum) {
       try {
         const data2 = await discoverTMDB({
           ...baseTmdbParams,
@@ -298,8 +377,20 @@ export const preferenceFinder = async (req: Request, res: Response): Promise<voi
       });
     }
 
-    results = results.slice(0, 20);
-    res.json({ success: true, results, totalResults: results.length, totalPages: data.total_pages || 1, page: pageNum });
+    if (pagesPerBatch === 1) {
+      results = results.slice(0, 20);
+    }
+    const nextPage = maxBatchEnd < effectiveTotalPages ? maxBatchEnd + 1 : null;
+    res.json({
+      success: true,
+      results,
+      totalResults: results.length,
+      totalAvailable: data.total_results || results.length,
+      totalPages: effectiveTotalPages,
+      page: pageNum,
+      nextPage,
+      hasMore: nextPage !== null,
+    });
   } catch (err) {
     console.error(err);
     res.status(500).json({ success: false, message: 'Preference finder failed.' });

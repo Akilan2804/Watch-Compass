@@ -278,15 +278,17 @@ export const discoverTMDB = async (params: DiscoverParams) => {
     try {
       const endpoint = `/discover/${mediaType}`;
       const isMovie = mediaType === 'movie';
-      // Platform-only or non-English regional queries use lower vote thresholds so regional movies & TV shows surface cleanly
       const isPlatformOnlyQuery = Boolean(provider && !genres && !yearFrom && !yearTo && !minRating);
       const normalizedLang = lang?.toLowerCase();
+      const isRatingSort = sortBy === 'vote_average.desc';
       const voteCountThreshold = minVotes !== undefined
         ? minVotes
-        : normalizedLang && normalizedLang !== 'en'
-          ? (isMovie ? 10 : 3)
-          : isPlatformOnlyQuery ? 10
-          : 50;
+        : isRatingSort
+          ? (normalizedLang && normalizedLang !== 'en' ? (isMovie ? 10 : 3) : 50)
+          : normalizedLang && normalizedLang !== 'en'
+            ? (!minRating ? 0 : (isMovie ? 5 : 1))
+            : isPlatformOnlyQuery ? 10
+            : (!minRating ? 20 : 50);
 
       const queryParams: Record<string, string | number | boolean> = {
         page,

@@ -129,7 +129,7 @@ export default function Finder() {
   const [selectedProvider, setSelectedProvider] = useState(searchParams.get('provider') || '');
   const [selectedLanguage, setSelectedLanguage] = useState(searchParams.get('lang') || '');
   const [selectedGenres, setSelectedGenres] = useState<string[]>([]);
-  const [minRating, setMinRating] = useState(parseFloat(searchParams.get('minRating') || '7.0'));
+  const [minRating, setMinRating] = useState(parseFloat(searchParams.get('minRating') || '0'));
   const [yearFilter, setYearFilter] = useState(searchParams.get('year') || '');
   const [sort, setSort] = useState(searchParams.get('sort') || 'popularity');
   const [sortAsc] = useState(false); // direction locked to descending (button removed)
@@ -138,11 +138,17 @@ export default function Finder() {
   // Library cache for hide-watched and my-list tab
   const [libraryIds, setLibraryIds] = useState<Set<string>>(new Set());
 
-  // Results
+  // Results + Multi-page deep catalog pagination
   const [results, setResults] = useState<NormalizedTitle[]>([]);
+  const [totalAvailable, setTotalAvailable] = useState<number>(0);
+  const [nextPage, setNextPage] = useState<number | null>(null);
+  const [hasMore, setHasMore] = useState<boolean>(false);
+  const [loadingMore, setLoadingMore] = useState<boolean>(false);
   const [searchResults, setSearchResults] = useState<NormalizedTitle[] | null>(null);
   const [isSearching, setIsSearching] = useState(false);
   const [loading, setLoading] = useState(false);
+  const activeQueryIdRef = useRef(0);
+  const loadMoreSentinelRef = useRef<HTMLDivElement>(null);
   const randomPickStorageKey = user
     ? `wc_last_random_pick_${user.email?.toLowerCase() || user.id}`
     : 'wc_last_random_pick_guest';
@@ -199,53 +205,127 @@ export default function Finder() {
     return { yearFrom: val, yearTo: val };
   };
 
+  const buildFinderParams = useCallback((pageNum: number, batchSize: number) => {
+    let genreParam: string | undefined;
+    if (selectedGenres.length > 0) {
+      if (type === 'anime') {
+        genreParam = selectedGenres.join(',');
+      } else {
+        const genreIdMap = type === 'series' ? TMDB_TV_GENRE_IDS : TMDB_MOVIE_GENRE_IDS;
+        const ids = selectedGenres
+          .map((g) => genreIdMap[g])
+          .filter(Boolean);
+        genreParam = ids.length > 0 ? ids.join(',') : undefined;
+      }
+    }
+
+    const { yearFrom, yearTo } = getYearRange(yearFilter);
+    return {
+      type,
+      genre: genreParam,
+      minRating,
+      lang: selectedLanguage || undefined,
+      provider: selectedProvider || undefined,
+      yearFrom,
+      yearTo,
+      sort,
+      page: pageNum,
+      batchSize,
+    };
+  }, [type, selectedGenres, minRating, selectedLanguage, selectedProvider, yearFilter, sort]);
+
   const handleSearch = useCallback(async () => {
+    const reqId = ++activeQueryIdRef.current;
     setLoading(true);
     try {
-      // Convert selected genre names → IDs for TMDB, or names for AniList
-      let genreParam: string | undefined;
-      if (selectedGenres.length > 0) {
-        if (type === 'anime') {
-          genreParam = selectedGenres.join(',');
-        } else {
-          const genreIdMap = type === 'series' ? TMDB_TV_GENRE_IDS : TMDB_MOVIE_GENRE_IDS;
-          const ids = selectedGenres
-            .map((g) => genreIdMap[g])
-            .filter(Boolean);
-          genreParam = ids.length > 0 ? ids.join(',') : undefined;
-        }
-      }
-
-      const { yearFrom, yearTo } = getYearRange(yearFilter);
-
-      const res = await finderAPI.find({
-        type,
-        genre: genreParam,
-        minRating,
-        lang: selectedLanguage || undefined,
-        provider: selectedProvider || undefined,
-        yearFrom,
-        yearTo,
-        sort,
-        page: 1,
-      });
+      const res = await finderAPI.find(buildFinderParams(1, 10));
+      if (activeQueryIdRef.current !== reqId) return;
 
       let items: NormalizedTitle[] = res.data.results || [];
       if (sortAsc) {
         items = [...items].reverse();
       }
       setResults(items);
+      setTotalAvailable(res.data.totalAvailable || items.length);
+      setNextPage(res.data.nextPage ?? null);
+      setHasMore(Boolean(res.data.hasMore));
     } catch (err) {
       console.error('Finder error:', err);
     } finally {
-      setLoading(false);
+      if (activeQueryIdRef.current === reqId) {
+        setLoading(false);
+      }
     }
-  }, [type, selectedGenres, minRating, selectedLanguage, selectedProvider, yearFilter, sort, sortAsc]);
+  }, [buildFinderParams, sortAsc]);
+
+  const loadMoreBatches = useCallback(async (batchPagesPerStep = 10, totalSteps = 1) => {
+    if (loading || loadingMore || !hasMore || !nextPage) return;
+    const reqId = activeQueryIdRef.current;
+    setLoadingMore(true);
+    let cursorPage: number | null = nextPage;
+    let moreLeft: boolean = hasMore;
+
+    try {
+      for (let step = 0; step < totalSteps; step++) {
+        if (!moreLeft || !cursorPage || activeQueryIdRef.current !== reqId) break;
+        const res = await finderAPI.find(buildFinderParams(cursorPage, batchPagesPerStep));
+        if (activeQueryIdRef.current !== reqId) break;
+
+        let incoming: NormalizedTitle[] = res.data.results || [];
+        if (sortAsc) {
+          incoming = [...incoming].reverse();
+        }
+
+        setResults((prev) => {
+          const seen = new Set(prev.map((p) => String(p.externalId)));
+          const merged = [...prev];
+          for (const item of incoming) {
+            const key = String(item.externalId);
+            if (!seen.has(key)) {
+              seen.add(key);
+              merged.push(item);
+            }
+          }
+          return merged;
+        });
+
+        cursorPage = res.data.nextPage ?? null;
+        moreLeft = Boolean(res.data.hasMore) && cursorPage !== null;
+        setTotalAvailable(res.data.totalAvailable || 0);
+        setNextPage(cursorPage);
+        setHasMore(moreLeft);
+      }
+    } catch (err) {
+      console.error('Finder load-more error:', err);
+    } finally {
+      if (activeQueryIdRef.current === reqId) {
+        setLoadingMore(false);
+      }
+    }
+  }, [buildFinderParams, hasMore, loading, loadingMore, nextPage, sortAsc]);
 
   // Search when filters change
   useEffect(() => {
     handleSearch();
   }, [handleSearch, subTab]);
+
+  // Auto-load next batch seamlessly via IntersectionObserver as user scrolls down
+  useEffect(() => {
+    if (searchQuery.trim() || !hasMore || loading || loadingMore) return;
+    const sentinel = loadMoreSentinelRef.current;
+    if (!sentinel) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting) {
+          loadMoreBatches(10, 1);
+        }
+      },
+      { rootMargin: '600px 0px' }
+    );
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [hasMore, loadMoreBatches, loading, loadingMore, searchQuery]);
 
   const handleSearchQueryChange = (val: string) => {
     setSearchQuery(val);
@@ -497,12 +577,12 @@ export default function Finder() {
               <div className="slider-row">
                 <div className="slider-labels-row">
                   <span>Min Score</span>
-                  <strong>{minRating.toFixed(1)}+</strong>
+                  <strong>{minRating === 0 ? 'All Scores' : `${minRating.toFixed(1)}+`}</strong>
                 </div>
                 <input
                   type="range"
-                  min="1"
-                  max="10"
+                  min="0"
+                  max="9.5"
                   step="0.5"
                   value={minRating}
                   onChange={(e) => {
@@ -597,7 +677,7 @@ export default function Finder() {
                   setSelectedGenres([]);
                   setSelectedProvider('');
                   setSelectedLanguage('');
-                  setMinRating(7.0);
+                  setMinRating(0);
                   setSearchQuery('');
                   setYearFilter('');
                 }}
@@ -623,7 +703,13 @@ export default function Finder() {
                 </button>
               )}
               <span className="results-count-number">
-                {loading || isSearching ? 'Searching...' : `${displayedItems.length.toLocaleString()} titles found`}
+                {loading || isSearching
+                  ? 'Searching...'
+                  : `${displayedItems.length.toLocaleString()} titles loaded${
+                      !searchQuery.trim() && totalAvailable > displayedItems.length
+                        ? ` · ${totalAvailable.toLocaleString()} in catalog`
+                        : ''
+                    }`}
               </span>
             </div>
 
@@ -713,7 +799,8 @@ export default function Finder() {
               ))}
             </div>
           ) : displayedItems.length > 0 ? (
-            <div className="simkl-cards-container poster-mode">
+            <>
+              <div className="simkl-cards-container poster-mode">
               {displayedItems.map((item, index) => {
                 const rankNumber = index + 1;
                 const isWatched = libraryIds.has(String(item.externalId));
@@ -782,7 +869,36 @@ export default function Finder() {
                   </div>
                 );
               })}
-            </div>
+              </div>
+
+              {/* Deep Catalog Infinite Scroll & Fast-Expand Controls (5,000+ titles support) */}
+              {!searchQuery.trim() && (hasMore || loadingMore) && (
+                <div className="load-more-catalog-bar" ref={loadMoreSentinelRef}>
+                  <span className="catalog-total-pill">
+                    Showing <strong>{displayedItems.length.toLocaleString()}</strong> of{' '}
+                    <strong>{Math.max(displayedItems.length, totalAvailable).toLocaleString()}</strong> titles
+                  </span>
+                  <div className="catalog-expand-actions">
+                    <button
+                      type="button"
+                      className="catalog-expand-btn"
+                      disabled={loadingMore}
+                      onClick={() => loadMoreBatches(10, 1)}
+                    >
+                      {loadingMore ? 'Loading more titles...' : 'Load +200 More'}
+                    </button>
+                    <button
+                      type="button"
+                      className="catalog-expand-btn primary"
+                      disabled={loadingMore}
+                      onClick={() => loadMoreBatches(25, 2)}
+                    >
+                      {loadingMore ? 'Expanding catalog...' : 'Load +1,000 Fast'}
+                    </button>
+                  </div>
+                </div>
+              )}
+            </>
           ) : (
             <div className="simkl-empty-state">
               <span className="empty-icon">📺</span>
@@ -794,7 +910,7 @@ export default function Finder() {
                   setSelectedGenres([]);
                   setSelectedProvider('');
                   setSelectedLanguage('');
-                  setMinRating(6.0);
+                  setMinRating(0);
                   setSearchQuery('');
                   setYearFilter('');
                 }}

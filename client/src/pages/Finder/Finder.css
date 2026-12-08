@@ -856,6 +856,68 @@
   gap: 6px;
   border-radius: 8px;
   transition: transform 0.25s ease;
+  content-visibility: auto;
+  contain-intrinsic-size: 150px 260px;
+}
+
+.load-more-catalog-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 1rem;
+  margin-top: 1.5rem;
+  padding: 1rem 1.25rem;
+  border-radius: 10px;
+  background: rgba(20, 10, 12, 0.85);
+  border: 1px solid rgba(91, 15, 24, 0.45);
+}
+
+.catalog-total-pill {
+  font-size: 0.82rem;
+  color: #d9ccba;
+}
+
+.catalog-total-pill strong {
+  color: #F8F1E7;
+}
+
+.catalog-expand-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  flex-wrap: wrap;
+}
+
+.catalog-expand-btn {
+  background: rgba(91, 15, 24, 0.24);
+  border: 1px solid rgba(91, 15, 24, 0.55);
+  color: #F8F1E7;
+  font-size: 0.78rem;
+  font-weight: 700;
+  padding: 0.5rem 1rem;
+  border-radius: 7px;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.catalog-expand-btn:hover:not(:disabled) {
+  background: rgba(91, 15, 24, 0.55);
+  border-color: #9e1b2d;
+}
+
+.catalog-expand-btn.primary {
+  background: #5B0F18;
+  border-color: #8a1626;
+}
+
+.catalog-expand-btn.primary:hover:not(:disabled) {
+  background: #751320;
+}
+
+.catalog-expand-btn:disabled {
+  opacity: 0.6;
+  cursor: wait;
 }
 
 .simkl-poster-card:hover {

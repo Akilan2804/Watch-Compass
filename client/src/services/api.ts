@@ -56,6 +56,7 @@ export interface FinderParams {
   sort?: string;
   provider?: string;
   page?: number;
+  batchSize?: number;
 }
 
 export const finderAPI = {

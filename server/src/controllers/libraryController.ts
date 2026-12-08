@@ -18,6 +18,15 @@ function extractExternalId(idParam: string): string {
   return idParam.replace(/^(tmdb-movie-|tmdb-series-|anilist-anime-|curated-\w+-)/, '');
 }
 
+function shouldFallbackLibrary(error: any): boolean {
+  if (!error) return false;
+  const msg = `${error.message || ''} ${error.code || ''}`;
+  return (
+    isNetworkOrDnsError(error) ||
+    /schema cache|row-level security|42501|invalid api key|permission denied/i.test(msg)
+  );
+}
+
 const mapSupabaseEntry = (row: any) => ({
   _id: row.id,
   id: row.id,
@@ -56,7 +65,7 @@ export const getLibrary = async (req: AuthRequest, res: Response): Promise<void>
         res.json({ success: true, library: mapped, entries: mapped });
         return;
       }
-      if (!error.message?.includes('schema cache') && !isNetworkOrDnsError(error)) {
+      if (!shouldFallbackLibrary(error)) {
         throw error;
       }
     }
@@ -137,7 +146,7 @@ export const addToLibrary = async (req: AuthRequest, res: Response): Promise<voi
         res.json({ success: true, message: 'Added to library.', entry: mapSupabaseEntry(data) });
         return;
       }
-      if (error && !error.message?.includes('schema cache') && !isNetworkOrDnsError(error)) {
+      if (error && !shouldFallbackLibrary(error)) {
         throw error;
       }
     }
@@ -205,7 +214,7 @@ export const updateLibraryEntry = async (req: AuthRequest, res: Response): Promi
         res.json({ success: true, entry: mapSupabaseEntry(data) });
         return;
       }
-      if (error && !error.message?.includes('schema cache') && !isNetworkOrDnsError(error)) {
+      if (error && !shouldFallbackLibrary(error)) {
         res.status(404).json({ success: false, message: 'Library entry not found.' });
         return;
       }
@@ -262,7 +271,7 @@ export const removeFromLibrary = async (req: AuthRequest, res: Response): Promis
         res.json({ success: true, message: 'Removed from library.' });
         return;
       }
-      if (error && !error.message?.includes('schema cache') && !isNetworkOrDnsError(error)) {
+      if (error && !shouldFallbackLibrary(error)) {
         res.status(404).json({ success: false, message: 'Library entry not found.' });
         return;
       }
@@ -326,7 +335,7 @@ export const markEpisodeWatched = async (req: AuthRequest, res: Response): Promi
           return;
         }
       }
-      if (fetchErr && !fetchErr.message?.includes('schema cache') && !isNetworkOrDnsError(fetchErr)) {
+      if (fetchErr && !shouldFallbackLibrary(fetchErr)) {
         res.status(404).json({ success: false, message: 'Library entry not found.' });
         return;
       }

@@ -1206,6 +1206,12 @@
   padding: 1.5rem;
 }
 
+.dice-modal-overlay.is-rolling-only {
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
 .dice-modal-container {
   position: relative;
   width: 100%;
@@ -1220,6 +1226,15 @@
   box-shadow: 0 25px 80px rgba(0, 0, 0, 0.9), 0 0 50px rgba(91, 15, 24, 0.35);
   padding: 2.2rem;
   overflow: hidden;
+}
+
+.dice-modal-container.is-rolling-transparent {
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  overflow: visible;
+  min-height: 220px;
+  padding: 0;
 }
 
 .dice-modal-close-btn {
@@ -1247,71 +1262,134 @@
   transform: rotate(90deg);
 }
 
-/* Rolling Stage: Center Tumbling Dice */
-.dice-rolling-stage {
-  position: relative;
+/* Backgroundless 3D Tumbling Cube Die */
+.dice-3d-stage {
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  padding: 3rem 1.5rem;
-  text-align: center;
-  gap: 1.25rem;
-  width: 100%;
-}
-
-.dice-rolling-glow-pulse {
-  position: absolute;
-  width: 160px;
-  height: 160px;
-  border-radius: 50%;
-  background: radial-gradient(circle, rgba(122, 21, 37, 0.85) 0%, rgba(212, 160, 23, 0.35) 50%, transparent 70%);
-  animation: dicePulseGlow 1.2s infinite ease-in-out;
+  perspective: 750px;
   pointer-events: none;
 }
 
-.dice-rolling-box {
+.dice-3d-toss-wrapper {
+  animation: dice3DBounce 1.25s cubic-bezier(0.22, 0.61, 0.36, 1) forwards;
+}
+
+.dice-3d-cube {
   position: relative;
-  z-index: 2;
-  width: 100px;
-  height: 100px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  width: 84px;
+  height: 84px;
+  transform-style: preserve-3d;
+  animation: dice3DRollSpin 1.25s cubic-bezier(0.25, 0.78, 0.32, 1) forwards;
 }
 
-.dice-rolling-glyph {
-  font-size: 5rem;
-  line-height: 1;
-  display: inline-block;
-  color: #F8F1E7;
-  text-shadow: 0 0 30px rgba(212, 160, 23, 0.9), 0 0 60px rgba(91, 15, 24, 0.7);
-  animation: diceTumble 0.75s infinite ease-in-out;
+.dice-face {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(145deg, #fffdf9 0%, #efe4d3 100%);
+  border: 1.5px solid rgba(255, 255, 255, 0.9);
+  border-radius: 16px;
+  box-shadow: inset 0 0 12px rgba(91, 15, 24, 0.14);
+  backface-visibility: visible;
 }
 
-.dice-rolling-title {
-  position: relative;
-  z-index: 2;
-  font-size: 1.35rem;
-  font-weight: 900;
-  letter-spacing: 0.14em;
-  color: #F8F1E7;
-  margin: 0;
-  text-shadow: 0 0 15px rgba(255, 255, 255, 0.4);
+.dice-face-1 { transform: rotateY(0deg) translateZ(42px); }
+.dice-face-2 { transform: rotateY(180deg) translateZ(42px); }
+.dice-face-3 { transform: rotateY(90deg) translateZ(42px); }
+.dice-face-4 { transform: rotateY(-90deg) translateZ(42px); }
+.dice-face-5 { transform: rotateX(90deg) translateZ(42px); }
+.dice-face-6 { transform: rotateX(-90deg) translateZ(42px); }
+
+.pip {
+  position: absolute;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, #2b181b 0%, #0d0809 100%);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.6);
+  transform: translate(-50%, -50%);
 }
 
-.dice-rolling-subtitle {
-  position: relative;
-  z-index: 2;
-  font-size: 0.9rem;
-  color: #c4b5a2;
-  margin: 0;
-  max-width: 440px;
+.pip-accent {
+  width: 19px;
+  height: 19px;
+  background: radial-gradient(circle at 35% 35%, #9e1b2d 0%, #5B0F18 100%);
 }
 
-.dice-rolling-subtitle strong {
-  color: #d4a017;
-  font-weight: 800;
+.pip-center { top: 50%; left: 50%; }
+.pip-tl { top: 24%; left: 24%; }
+.pip-tr { top: 24%; left: 76%; }
+.pip-ml { top: 50%; left: 24%; }
+.pip-mr { top: 50%; left: 76%; }
+.pip-bl { top: 76%; left: 24%; }
+.pip-br { top: 76%; left: 76%; }
+
+.dice-3d-floor-shadow {
+  width: 78px;
+  height: 16px;
+  margin-top: 26px;
+  border-radius: 50%;
+  background: radial-gradient(ellipse at center, rgba(0, 0, 0, 0.72) 0%, transparent 72%);
+  animation: dice3DShadow 1.25s cubic-bezier(0.22, 0.61, 0.36, 1) forwards;
+}
+
+@keyframes dice3DRollSpin {
+  0% {
+    transform: rotateX(20deg) rotateY(30deg) rotateZ(0deg) scale(0.75);
+  }
+  25% {
+    transform: rotateX(220deg) rotateY(310deg) rotateZ(90deg) scale(1.1);
+  }
+  55% {
+    transform: rotateX(490deg) rotateY(610deg) rotateZ(210deg) scale(1);
+  }
+  80% {
+    transform: rotateX(690deg) rotateY(860deg) rotateZ(330deg) scale(1.04);
+  }
+  100% {
+    transform: rotateX(720deg) rotateY(1080deg) rotateZ(360deg) scale(1);
+  }
+}
+
+@keyframes dice3DBounce {
+  0% {
+    transform: translateY(-90px) translateX(-45px);
+  }
+  30% {
+    transform: translateY(12px) translateX(18px);
+  }
+  55% {
+    transform: translateY(-34px) translateX(-8px);
+  }
+  78% {
+    transform: translateY(4px) translateX(4px);
+  }
+  90% {
+    transform: translateY(-8px) translateX(0px);
+  }
+  100% {
+    transform: translateY(0px) translateX(0px);
+  }
+}
+
+@keyframes dice3DShadow {
+  0% {
+    transform: scale(0.45);
+    opacity: 0.25;
+  }
+  30% {
+    transform: scale(1.15);
+    opacity: 0.85;
+  }
+  55% {
+    transform: scale(0.72);
+    opacity: 0.45;
+  }
+  78%, 100% {
+    transform: scale(1);
+    opacity: 0.85;
+  }
 }
 
 /* Result Card */

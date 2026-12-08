@@ -172,7 +172,6 @@ export default function Finder() {
   });
   const [rollModalOpen, setRollModalOpen] = useState(false);
   const [isRolling, setIsRolling] = useState(false);
-  const [diceFace, setDiceFace] = useState('🎲');
 
   // Sync type from URL query params
   useEffect(() => {
@@ -302,27 +301,23 @@ export default function Finder() {
     return () => clearTimeout(timer);
   }, [searchQuery, type]);
 
-  // Roll Random Dice with center animated rolling dice
+  // Roll Random 3D tumbling dice (backgroundless) -> reveals random filtered pick
+  const rollTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const handleRollDice = () => {
     // Pick strictly from user's actively filtered items matching active category
     const pool = (displayedItems.length > 0 ? displayedItems : results).filter((i) => i.type === type);
     if (pool.length === 0) return;
 
+    if (rollTimeoutRef.current) {
+      clearTimeout(rollTimeoutRef.current);
+    }
+
     setRollModalOpen(true);
     setIsRolling(true);
     setRolledTitle(null);
 
-    // Rapidly cycle dice faces during roll animation
-    const faces = ['⚀', '⚁', '⚂', '⚃', '⚄', '⚅', '🎲'];
-    let count = 0;
-    const interval = setInterval(() => {
-      setDiceFace(faces[count % faces.length]);
-      count++;
-    }, 75);
-
-    // Settle roll after 1.25s
-    setTimeout(() => {
-      clearInterval(interval);
+    // Let the 3D dice toss & settle before revealing the random movie card
+    rollTimeoutRef.current = setTimeout(() => {
       const chosen = pool[Math.floor(Math.random() * pool.length)];
       setRolledTitle(chosen);
       try {
@@ -867,25 +862,63 @@ export default function Finder() {
         </section>
       </div>
 
-      {/* ── 3. Centered Animated Dice Roll & Showcase Card Modal ── */}
+      {/* ── 3. Centered Animated 3D Dice Roll (Transparent Stage) & Showcase Card Modal ── */}
       {rollModalOpen && (
-        <div className="dice-modal-overlay" onClick={handleCloseRollModal}>
-          <div className="dice-modal-container" onClick={(e) => e.stopPropagation()}>
-            <button className="dice-modal-close-btn" onClick={handleCloseRollModal} title="Close">
-              <FiX />
-            </button>
+        <div
+          className={`dice-modal-overlay ${isRolling ? 'is-rolling-only' : ''}`}
+          onClick={isRolling ? undefined : handleCloseRollModal}
+        >
+          <div
+            className={`dice-modal-container ${isRolling ? 'is-rolling-transparent' : ''}`}
+            onClick={(e) => e.stopPropagation()}
+          >
+            {!isRolling && (
+              <button className="dice-modal-close-btn" onClick={handleCloseRollModal} title="Close">
+                <FiX />
+              </button>
+            )}
 
             {isRolling ? (
-              /* Rolling State: Centered dramatic tumbling dice */
-              <div className="dice-rolling-stage">
-                <div className="dice-rolling-glow-pulse" />
-                <div className="dice-rolling-box">
-                  <span className="dice-rolling-glyph">{diceFace}</span>
+              /* Backgroundless 3D Tumbling Cube Die */
+              <div className="dice-3d-stage" aria-label="Rolling random dice">
+                <div className="dice-3d-toss-wrapper">
+                  <div className="dice-3d-cube">
+                    <div className="dice-face dice-face-1">
+                      <span className="pip pip-center pip-accent" />
+                    </div>
+                    <div className="dice-face dice-face-2">
+                      <span className="pip pip-tl" />
+                      <span className="pip pip-br" />
+                    </div>
+                    <div className="dice-face dice-face-3">
+                      <span className="pip pip-tl" />
+                      <span className="pip pip-center" />
+                      <span className="pip pip-br" />
+                    </div>
+                    <div className="dice-face dice-face-4">
+                      <span className="pip pip-tl" />
+                      <span className="pip pip-tr" />
+                      <span className="pip pip-bl" />
+                      <span className="pip pip-br" />
+                    </div>
+                    <div className="dice-face dice-face-5">
+                      <span className="pip pip-tl" />
+                      <span className="pip pip-tr" />
+                      <span className="pip pip-center" />
+                      <span className="pip pip-bl" />
+                      <span className="pip pip-br" />
+                    </div>
+                    <div className="dice-face dice-face-6">
+                      <span className="pip pip-tl" />
+                      <span className="pip pip-tr" />
+                      <span className="pip pip-ml" />
+                      <span className="pip pip-mr" />
+                      <span className="pip pip-bl" />
+                      <span className="pip pip-br" />
+                    </div>
+                  </div>
                 </div>
-                <h3 className="dice-rolling-title">ROLLING THE DICE...</h3>
-                <p className="dice-rolling-subtitle">
-                  Picking from your <strong>{displayedItems.length || results.length}</strong> matching titles
-                </p>
+                <div className="dice-3d-floor-shadow" />
               </div>
             ) : rolledTitle ? (
               /* Result State: Cinematic Showcase Card */

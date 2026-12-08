@@ -395,3 +395,26 @@
     grid-template-columns: 1fr;
   }
 }
+
+@media (max-width: 640px) {
+  .requests-main-container {
+    padding: 1.25rem 0.9rem 2.5rem;
+  }
+  .requests-page-title {
+    font-size: 1.35rem;
+  }
+  .requests-card {
+    padding: 1.1rem;
+  }
+  .req-cat-pill {
+    font-size: 0.72rem;
+    padding: 0.4rem 0.65rem;
+  }
+  .req-item-footer {
+    flex-direction: column;
+    gap: 0.25rem;
+  }
+  .req-owner-btns {
+    flex-wrap: wrap;
+  }
+}

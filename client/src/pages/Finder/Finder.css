@@ -1715,14 +1715,61 @@
 /* Responsive */
 @media (max-width: 1024px) {
   .simkl-subnav-bar {
-    padding: 0.75rem 1rem;
+    padding: 0.7rem 1rem;
+    gap: 0.75rem;
   }
   .subnav-quick-genres {
     display: none;
   }
+  .simkl-filters-sidebar {
+    width: 255px;
+    padding: 1rem;
+  }
+  .simkl-results-viewport {
+    padding: 1.25rem;
+  }
 }
 
 @media (max-width: 768px) {
+  .simkl-subnav-bar {
+    padding: 0.65rem 0.9rem;
+    gap: 0.65rem;
+  }
+  .subnav-left {
+    width: 100%;
+    justify-content: space-between;
+    gap: 0.65rem;
+  }
+  .subnav-category-pills {
+    max-width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .subnav-category-pills::-webkit-scrollbar {
+    display: none;
+  }
+  .subnav-links {
+    width: 100%;
+    overflow-x: auto;
+    flex-wrap: nowrap;
+    gap: 0.9rem;
+    padding: 0.2rem 0;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+  .subnav-links::-webkit-scrollbar {
+    display: none;
+  }
+  .subnav-link {
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  .subnav-link.active::after {
+    bottom: -2px;
+  }
+  .simkl-subnav-bar > .cinematic-topbar {
+    margin-left: auto;
+  }
   .simkl-main-workspace {
     flex-direction: column;
   }
@@ -1730,12 +1777,62 @@
     width: 100%;
     border-right: none;
     border-bottom: 1px solid rgba(91, 15, 24, 0.30);
+    padding: 1rem;
   }
   .simkl-results-viewport {
     padding: 1rem;
   }
+  .results-control-bar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.65rem;
+  }
+  .results-right-controls {
+    width: 100%;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
+  .load-more-catalog-bar {
+    flex-direction: column;
+    align-items: stretch;
+    text-align: center;
+  }
+  .catalog-expand-actions {
+    justify-content: center;
+  }
   .simkl-cards-container.poster-mode {
-    grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+  }
+}
+
+@media (max-width: 480px) {
+  .simkl-subnav-bar {
+    padding: 0.55rem 0.75rem;
+  }
+  .cat-pill {
+    font-size: 0.68rem;
+    padding: 0.35rem 0.6rem;
+  }
+  .subnav-link.subnav-search-btn {
+    padding: 5px 12px;
+    font-size: 0.7rem;
+  }
+  .simkl-results-viewport {
+    padding: 0.85rem 0.75rem;
+  }
+  .simkl-cards-container.poster-mode {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.9rem 0.65rem;
+  }
+  .control-roll-dice-btn {
+    width: 100%;
+    justify-content: center;
+  }
+  .dice-rolled-banner {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.6rem;
   }
 }
 

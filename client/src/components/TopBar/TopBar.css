@@ -317,5 +317,31 @@
 
 /* ─── Responsive ────────────────────────────────────── */
 @media (max-width: 768px) {
-  .topbar-search-panel { width: 240px; right: 0; }
+  .topbar-right {
+    gap: 0.5rem;
+  }
+  .topbar-search-panel {
+    position: fixed;
+    top: 58px;
+    left: 12px;
+    right: 12px;
+    width: auto;
+    max-width: none;
+  }
+  .notif-dropdown {
+    position: fixed;
+    top: 58px;
+    left: 12px;
+    right: 12px;
+    width: auto;
+  }
+}
+
+@media (max-width: 480px) {
+  .user-name-label {
+    display: none;
+  }
+  .user-pill-btn {
+    padding: 0.25rem;
+  }
 }

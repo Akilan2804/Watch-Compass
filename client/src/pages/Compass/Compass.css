@@ -857,11 +857,20 @@
 
 /* ── Responsive ─────────────────────────────────────── */
 @media (max-width: 768px) {
-  .compass-deck { padding: 1.5rem 1.25rem; }
+  .compass-page { padding: 1.5rem 0.75rem 3.5rem; }
+  .compass-deck { padding: 1.35rem 1rem; border-radius: 14px; }
   .format-toggle-group { grid-template-columns: repeat(3, 1fr); gap: 0.5rem; }
-  .rec-card-inner { flex-direction: column; padding: 1.25rem; }
+  .format-btn { padding: 0.65rem 0.4rem; font-size: 0.76rem; }
+  .vibes-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .rec-card-inner { flex-direction: column; padding: 1.15rem; }
   .rec-poster-col { width: 100%; max-width: 200px; margin: 0 auto; }
   .btn-try-another { margin-left: 0; }
+}
+
+@media (max-width: 480px) {
+  .compass-hero { padding: 0 0.75rem; margin-bottom: 1.5rem; }
+  .rec-actions { flex-direction: column; align-items: stretch; }
+  .btn-watch-stream { justify-content: center; }
 }
 
 /* ── Animations ─────────────────────────────────────── */

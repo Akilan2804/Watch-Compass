@@ -25,6 +25,43 @@ const SORT_OPTIONS = [
   { value: 'release_date', label: 'Release Date' },
 ];
 
+const CINEMA_LANGUAGE_PILLS = [
+  { code: '', label: 'All Languages', icon: '🌐' },
+  { code: 'ta', label: 'Kollywood (Tamil)', icon: '🎬' },
+  { code: 'en', label: 'Hollywood', icon: '🎥' },
+  { code: 'hi', label: 'Bollywood (Hindi)', icon: '🎞️' },
+  { code: 'te', label: 'Tollywood (Telugu)', icon: '⭐' },
+  { code: 'ml', label: 'Mollywood (Malayalam)', icon: '🌴' },
+  { code: 'kn', label: 'Sandalwood (Kannada)', icon: '🟡' },
+  { code: 'ko', label: 'Korean', icon: '🇰🇷' },
+];
+
+const WORLD_LANGUAGES = [
+  { code: '', label: 'All World Languages' },
+  { code: 'ta', label: 'Kollywood — Tamil' },
+  { code: 'en', label: 'Hollywood — English' },
+  { code: 'hi', label: 'Bollywood — Hindi' },
+  { code: 'te', label: 'Tollywood — Telugu' },
+  { code: 'ml', label: 'Mollywood — Malayalam' },
+  { code: 'kn', label: 'Sandalwood — Kannada' },
+  { code: 'bn', label: 'Bengali' },
+  { code: 'mr', label: 'Marathi' },
+  { code: 'pa', label: 'Punjabi' },
+  { code: 'ko', label: 'Korean (K-Cinema / K-Drama)' },
+  { code: 'ja', label: 'Japanese' },
+  { code: 'es', label: 'Spanish' },
+  { code: 'fr', label: 'French' },
+  { code: 'zh', label: 'Chinese / Mandarin' },
+  { code: 'de', label: 'German' },
+  { code: 'it', label: 'Italian' },
+  { code: 'tr', label: 'Turkish' },
+  { code: 'th', label: 'Thai' },
+  { code: 'ar', label: 'Arabic' },
+  { code: 'pt', label: 'Portuguese' },
+  { code: 'ru', label: 'Russian' },
+  { code: 'id', label: 'Indonesian' },
+];
+
 // TMDb Movie genre name → ID mapping
 const TMDB_MOVIE_GENRE_IDS: Record<string, number> = {
   'Action': 28,
@@ -90,6 +127,7 @@ export default function Finder() {
   const [searchQuery, setSearchQuery] = useState('');
   const [filtersOpen, setFiltersOpen] = useState(true);
   const [selectedProvider, setSelectedProvider] = useState(searchParams.get('provider') || '');
+  const [selectedLanguage, setSelectedLanguage] = useState(searchParams.get('lang') || '');
   const [selectedGenres, setSelectedGenres] = useState<string[]>([]);
   const [minRating, setMinRating] = useState(parseFloat(searchParams.get('minRating') || '7.0'));
   const [yearFilter, setYearFilter] = useState(searchParams.get('year') || '');
@@ -151,7 +189,7 @@ export default function Finder() {
     try {
       sessionStorage.removeItem(randomPickStorageKey);
     } catch {}
-  }, [type, selectedGenres, minRating, selectedProvider, yearFilter, searchQuery, randomPickStorageKey]);
+  }, [type, selectedGenres, minRating, selectedProvider, selectedLanguage, yearFilter, searchQuery, randomPickStorageKey]);
 
   // Convert yearFilter ("2024", "2010s", "2000s") to yearFrom / yearTo
   const getYearRange = (val: string) => {
@@ -184,6 +222,7 @@ export default function Finder() {
         type,
         genre: genreParam,
         minRating,
+        lang: selectedLanguage || undefined,
         provider: selectedProvider || undefined,
         yearFrom,
         yearTo,
@@ -201,7 +240,7 @@ export default function Finder() {
     } finally {
       setLoading(false);
     }
-  }, [type, selectedGenres, minRating, selectedProvider, yearFilter, sort, sortAsc]);
+  }, [type, selectedGenres, minRating, selectedLanguage, selectedProvider, yearFilter, sort, sortAsc]);
 
   // Search when filters change
   useEffect(() => {
@@ -297,6 +336,10 @@ export default function Finder() {
       let items = searchResults.filter((item) => {
         // Strict Type Enforcement: Only show titles matching the active tab
         if (item.type !== type) return false;
+        // Language filter when active
+        if (selectedLanguage && type !== 'anime' && item.language?.toLowerCase() !== selectedLanguage.toLowerCase()) {
+          return false;
+        }
         // Hide Watched
         if (hideWatched && libraryIds.has(String(item.externalId))) return false;
         // Sub-tab My List
@@ -311,7 +354,7 @@ export default function Finder() {
 
     // Normal browsing/filtering:
     // `results` is ALREADY retrieved from /api/finder with all filters:
-    // type, genre, minRating, provider, yearFrom, yearTo, and sort!
+    // type, genre, minRating, lang, provider, yearFrom, yearTo, and sort!
     let items = results.filter((item) => {
       // Strict Type Enforcement: Only show titles matching the active tab
       if (item.type !== type) return false;
@@ -323,7 +366,7 @@ export default function Finder() {
     });
 
     return items;
-  }, [results, searchResults, hideWatched, subTab, libraryIds, minRating, type]);
+  }, [results, searchResults, hideWatched, subTab, libraryIds, minRating, type, selectedLanguage]);
 
   const pageTitle = type === 'series' ? 'TV SHOWS' : type === 'movie' ? 'MOVIES' : 'ANIME';
 
@@ -470,6 +513,39 @@ export default function Finder() {
               </div>
             </div>
 
+            {/* Language & Cinema Industry Filter */}
+            <div className="filter-section-block">
+              <label className="section-block-label" htmlFor="finder-lang-select">
+                LANGUAGE / CINEMA
+              </label>
+              <div className="provider-grid-pills">
+                {CINEMA_LANGUAGE_PILLS.map((l) => (
+                  <button
+                    key={l.code || 'all'}
+                    type="button"
+                    className={`simkl-prov-pill ${selectedLanguage === l.code ? 'active' : ''}`}
+                    onClick={() => setSelectedLanguage(l.code && selectedLanguage === l.code ? '' : l.code)}
+                  >
+                    <span>{l.icon}</span>
+                    <span>{l.label}</span>
+                  </button>
+                ))}
+              </div>
+              <select
+                id="finder-lang-select"
+                value={selectedLanguage}
+                onChange={(e) => setSelectedLanguage(e.target.value)}
+                className={`sidebar-lang-select ${selectedLanguage ? 'has-lang' : ''}`}
+                aria-label="Filter by world language or cinema industry"
+              >
+                {WORLD_LANGUAGES.map((wl) => (
+                  <option key={wl.code || 'all-world'} value={wl.code}>
+                    {wl.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
             {/* Where to Stream Platforms */}
             <div className="filter-section-block">
               <label className="section-block-label">STREAMING NETWORKS</label>
@@ -520,6 +596,7 @@ export default function Finder() {
                 onClick={() => {
                   setSelectedGenres([]);
                   setSelectedProvider('');
+                  setSelectedLanguage('');
                   setMinRating(7.0);
                   setSearchQuery('');
                   setYearFilter('');
@@ -710,12 +787,13 @@ export default function Finder() {
             <div className="simkl-empty-state">
               <span className="empty-icon">📺</span>
               <h3>No {pageTitle} matched your specific filters</h3>
-              <p>Try resetting filters or expanding to "All Platforms".</p>
+              <p>Try resetting filters or expanding to "All Platforms" and "All Languages".</p>
               <button
                 className="btn btn-primary"
                 onClick={() => {
                   setSelectedGenres([]);
                   setSelectedProvider('');
+                  setSelectedLanguage('');
                   setMinRating(6.0);
                   setSearchQuery('');
                   setYearFilter('');

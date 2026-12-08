@@ -539,6 +539,33 @@
   box-shadow: 0 0 10px rgba(91, 15, 24, 0.45);
 }
 
+/* Language / Cinema World Selector */
+.sidebar-lang-select {
+  width: 100%;
+  background: rgba(91, 15, 24, 0.14);
+  border: 1px solid rgba(91, 15, 24, 0.35);
+  color: #d9ccba;
+  font-size: 0.72rem;
+  font-weight: 600;
+  padding: 0.45rem 0.6rem;
+  border-radius: 6px;
+  cursor: pointer;
+  outline: none;
+  transition: border-color 0.15s ease, color 0.15s ease;
+}
+
+.sidebar-lang-select:hover,
+.sidebar-lang-select:focus,
+.sidebar-lang-select.has-lang {
+  border-color: #7a1525;
+  color: #F8F1E7;
+}
+
+.sidebar-lang-select option {
+  background: #1a0a0d;
+  color: #F8F1E7;
+}
+
 /* Genres Checklist */
 .genres-multi-grid {
   display: grid;

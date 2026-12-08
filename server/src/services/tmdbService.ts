@@ -247,6 +247,26 @@ const TMDB_PROVIDER_IDS: Record<string, string> = {
   paramount: '531',
 };
 
+const LANGUAGE_WATCH_REGION: Record<string, string> = {
+  ta: 'IN',
+  hi: 'IN',
+  te: 'IN',
+  ml: 'IN',
+  kn: 'IN',
+  bn: 'IN',
+  mr: 'IN',
+  pa: 'IN',
+  ko: 'KR',
+  ja: 'JP',
+  es: 'ES',
+  fr: 'FR',
+  de: 'DE',
+  it: 'IT',
+  tr: 'TR',
+  th: 'TH',
+  pt: 'BR',
+};
+
 export const discoverTMDB = async (params: DiscoverParams) => {
   const { mediaType, genres, minRating, minVotes, lang, yearFrom, yearTo, runtimeMin, runtimeMax, sortBy, page = 1, withCrew, withCast, provider } = params;
 
@@ -258,13 +278,15 @@ export const discoverTMDB = async (params: DiscoverParams) => {
     try {
       const endpoint = `/discover/${mediaType}`;
       const isMovie = mediaType === 'movie';
-      // Platform-only showcase: lower vote threshold so newly released films appear
+      // Platform-only or non-English regional queries use lower vote thresholds so regional movies & TV shows surface cleanly
       const isPlatformOnlyQuery = Boolean(provider && !genres && !yearFrom && !yearTo && !minRating);
+      const normalizedLang = lang?.toLowerCase();
       const voteCountThreshold = minVotes !== undefined
         ? minVotes
-        : lang === 'ta' || lang === 'ml' ? 20
-        : isPlatformOnlyQuery ? 10
-        : 50;
+        : normalizedLang && normalizedLang !== 'en'
+          ? (isMovie ? 10 : 3)
+          : isPlatformOnlyQuery ? 10
+          : 50;
 
       const queryParams: Record<string, string | number | boolean> = {
         page,
@@ -318,7 +340,7 @@ export const discoverTMDB = async (params: DiscoverParams) => {
 
       if (provider && TMDB_PROVIDER_IDS[provider.toLowerCase()]) {
         queryParams.with_watch_providers = TMDB_PROVIDER_IDS[provider.toLowerCase()];
-        queryParams.watch_region = 'US';
+        queryParams.watch_region = (normalizedLang && LANGUAGE_WATCH_REGION[normalizedLang]) || 'US';
       }
 
       if (yearFrom) {

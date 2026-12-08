@@ -130,18 +130,28 @@ export const preferenceFinder = async (req: Request, res: Response): Promise<voi
     };
 
     const mappedGenre = mapGenresForMediaType(genre, type);
+    const ANILIST_COUNTRY_BY_LANG: Record<string, string> = {
+      ja: 'JP',
+      ko: 'KR',
+      zh: 'CN',
+    };
 
     // If anime type, use AniList
     if (type === 'anime') {
       const anilistGenres = mappedGenre ? mappedGenre.split(',') : [];
-      const data = await discoverAnilist({
-        genres: anilistGenres.length ? anilistGenres : undefined,
+      const anilistCountry = lang ? ANILIST_COUNTRY_BY_LANG[lang.toLowerCase()] : undefined;
+      const baseAnilistParams = {
         minScore: minRatingNum ? Math.round(minRatingNum * 10) : undefined,
         year: yFrom ? parseInt(yFrom) : undefined,
         sort: anilistSort[sort] || ['POPULARITY_DESC'],
-        page: pageNum,
         durationGreater: runtimeRange.min,
         durationLesser: runtimeRange.max ? runtimeRange.max / 60 : undefined, // AniList uses minutes per episode
+        countryOfOrigin: anilistCountry,
+      };
+      const data = await discoverAnilist({
+        ...baseAnilistParams,
+        genres: anilistGenres.length ? anilistGenres : undefined,
+        page: pageNum,
       });
 
       let results = ((data as any)?.Page?.media || []).map(normalizeAnilist);
@@ -150,13 +160,9 @@ export const preferenceFinder = async (req: Request, res: Response): Promise<voi
       if (results.length < 5 && anilistGenres.length > 1) {
         try {
           const wider = await discoverAnilist({
+            ...baseAnilistParams,
             genres: [anilistGenres[0]],
-            minScore: minRatingNum ? Math.round(minRatingNum * 10) : undefined,
-            year: yFrom ? parseInt(yFrom) : undefined,
-            sort: anilistSort[sort] || ['POPULARITY_DESC'],
             page: pageNum,
-            durationGreater: runtimeRange.min,
-            durationLesser: runtimeRange.max ? runtimeRange.max / 60 : undefined,
           });
           results = [...results, ...(((wider as any)?.Page?.media || []).map(normalizeAnilist))];
         } catch {}
@@ -166,13 +172,9 @@ export const preferenceFinder = async (req: Request, res: Response): Promise<voi
       if (results.length < 20) {
         try {
           const data2 = await discoverAnilist({
+            ...baseAnilistParams,
             genres: anilistGenres.length ? anilistGenres : undefined,
-            minScore: minRatingNum ? Math.round(minRatingNum * 10) : undefined,
-            year: yFrom ? parseInt(yFrom) : undefined,
-            sort: anilistSort[sort] || ['POPULARITY_DESC'],
             page: pageNum + 1,
-            durationGreater: runtimeRange.min,
-            durationLesser: runtimeRange.max ? runtimeRange.max / 60 : undefined,
           });
           const more = ((data2 as any)?.Page?.media || []).map(normalizeAnilist);
           results = [...results, ...more];
@@ -197,9 +199,8 @@ export const preferenceFinder = async (req: Request, res: Response): Promise<voi
     // Movie or Series → TMDB
     const mediaType = type === 'series' ? 'tv' : 'movie';
     let effectiveGenres = mappedGenre || undefined;
-    let data = await discoverTMDB({
-      mediaType,
-      genres: effectiveGenres,
+    const baseTmdbParams = {
+      mediaType: mediaType as 'movie' | 'tv',
       minRating: minRatingNum || undefined,
       lang: lang || undefined,
       yearFrom: yFrom || undefined,
@@ -208,6 +209,11 @@ export const preferenceFinder = async (req: Request, res: Response): Promise<voi
       runtimeMax: runtimeRange.max,
       sortBy: tmdbSort[sort] || 'popularity.desc',
       provider: provider || undefined,
+    };
+
+    let data = await discoverTMDB({
+      ...baseTmdbParams,
+      genres: effectiveGenres,
       page: pageNum,
     });
 
@@ -228,21 +234,23 @@ export const preferenceFinder = async (req: Request, res: Response): Promise<voi
 
     let results = filterStrictType(data.results || []);
 
+    const appendUnique = (incoming: any[]) => {
+      const seen = new Set(results.map((r: any) => String(r.externalId)));
+      for (const item of incoming) {
+        if (!seen.has(String(item.externalId))) {
+          seen.add(String(item.externalId));
+          results.push(item);
+        }
+      }
+    };
+
     // If comma-separated AND genres returned too few titles, broaden to OR (|) so recommendations stay rich
     if (results.length < 5 && effectiveGenres && effectiveGenres.includes(',')) {
       try {
         const orGenres = effectiveGenres.replace(/,/g, '|');
         const orData = await discoverTMDB({
-          mediaType,
+          ...baseTmdbParams,
           genres: orGenres,
-          minRating: minRatingNum || undefined,
-          lang: lang || undefined,
-          yearFrom: yFrom || undefined,
-          yearTo: yTo || undefined,
-          runtimeMin: runtimeRange.min,
-          runtimeMax: runtimeRange.max,
-          sortBy: tmdbSort[sort] || 'popularity.desc',
-          provider: provider || undefined,
           page: pageNum,
         });
         const orResults = filterStrictType(orData.results || []);
@@ -254,24 +262,28 @@ export const preferenceFinder = async (req: Request, res: Response): Promise<voi
       } catch {}
     }
 
+    // For specific languages (e.g., Kollywood Tamil TV shows or regional cinema), relax vote count if initial matches are sparse
+    if (lang && results.length < 10) {
+      try {
+        const relaxedVotesData = await discoverTMDB({
+          ...baseTmdbParams,
+          genres: effectiveGenres,
+          minVotes: isMovie ? 2 : 0,
+          page: pageNum,
+        });
+        appendUnique(filterStrictType(relaxedVotesData.results || []));
+      } catch {}
+    }
+
     // If fewer than 20 items returned from TMDB, fetch page 2 so user consistently gets 20 recommendations
     if (results.length < 20 && (data.total_pages || 1) > pageNum) {
       try {
         const data2 = await discoverTMDB({
-          mediaType,
+          ...baseTmdbParams,
           genres: effectiveGenres,
-          minRating: minRatingNum || undefined,
-          lang: lang || undefined,
-          yearFrom: yFrom || undefined,
-          yearTo: yTo || undefined,
-          runtimeMin: runtimeRange.min,
-          runtimeMax: runtimeRange.max,
-          sortBy: tmdbSort[sort] || 'popularity.desc',
-          provider: provider || undefined,
           page: pageNum + 1,
         });
-        const more = filterStrictType(data2.results || []);
-        results = [...results, ...more];
+        appendUnique(filterStrictType(data2.results || []));
       } catch {}
     }
 

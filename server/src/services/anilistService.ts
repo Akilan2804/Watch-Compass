@@ -137,6 +137,7 @@ export interface AnilistDiscoverParams {
   perPage?: number;
   durationGreater?: number;
   durationLesser?: number;
+  countryOfOrigin?: string;
 }
 
 export const discoverAnilist = async (params: AnilistDiscoverParams) => {
@@ -145,7 +146,7 @@ export const discoverAnilist = async (params: AnilistDiscoverParams) => {
   if (cached) return cached;
 
   const query = `
-    query ($genres: [String], $averageScore_greater: Int, $seasonYear: Int, $sort: [MediaSort], $page: Int, $perPage: Int, $duration_greater: Int, $duration_lesser: Int) {
+    query ($genres: [String], $averageScore_greater: Int, $seasonYear: Int, $sort: [MediaSort], $page: Int, $perPage: Int, $duration_greater: Int, $duration_lesser: Int, $countryOfOrigin: CountryCode) {
       Page(page: $page, perPage: $perPage) {
         pageInfo { total currentPage lastPage hasNextPage perPage }
         media(
@@ -156,6 +157,7 @@ export const discoverAnilist = async (params: AnilistDiscoverParams) => {
           sort: $sort,
           duration_greater: $duration_greater,
           duration_lesser: $duration_lesser,
+          countryOfOrigin: $countryOfOrigin,
           isAdult: false
         ) {
           id title { romaji english } coverImage { medium large } bannerImage
@@ -180,6 +182,7 @@ export const discoverAnilist = async (params: AnilistDiscoverParams) => {
   if (params.year) variables.seasonYear = params.year;
   if (params.durationGreater) variables.duration_greater = params.durationGreater;
   if (params.durationLesser) variables.duration_lesser = params.durationLesser;
+  if (params.countryOfOrigin) variables.countryOfOrigin = params.countryOfOrigin;
 
   try {
     const data = await gql(query, variables);

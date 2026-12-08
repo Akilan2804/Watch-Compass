@@ -129,7 +129,6 @@ export default function Finder() {
   const [selectedProvider, setSelectedProvider] = useState(searchParams.get('provider') || '');
   const [selectedLanguage, setSelectedLanguage] = useState(searchParams.get('lang') || '');
   const [selectedGenres, setSelectedGenres] = useState<string[]>([]);
-  const [minRating, setMinRating] = useState(parseFloat(searchParams.get('minRating') || '0'));
   const [yearFilter, setYearFilter] = useState(searchParams.get('year') || '');
   const [sort, setSort] = useState(searchParams.get('sort') || 'popularity');
   const [sortAsc] = useState(false); // direction locked to descending (button removed)
@@ -147,7 +146,7 @@ export default function Finder() {
   const [isSearching, setIsSearching] = useState(false);
   const [loading, setLoading] = useState(false);
   const activeQueryIdRef = useRef(0);
-  const filterSignature = `${type}|${selectedGenres.join(',')}|${minRating}|${selectedLanguage}|${selectedProvider}|${yearFilter}|${sort}`;
+  const filterSignature = `${type}|${selectedGenres.join(',')}|${selectedLanguage}|${selectedProvider}|${yearFilter}|${sort}`;
   const [pageState, setPageState] = useState<{ sig: string; page: number }>({
     sig: filterSignature,
     page: 1,
@@ -202,7 +201,7 @@ export default function Finder() {
     try {
       sessionStorage.removeItem(randomPickStorageKey);
     } catch {}
-  }, [type, selectedGenres, minRating, selectedProvider, selectedLanguage, yearFilter, searchQuery, randomPickStorageKey]);
+  }, [type, selectedGenres, selectedProvider, selectedLanguage, yearFilter, searchQuery, randomPickStorageKey]);
 
   // Convert yearFilter ("2024", "2010s", "2000s") to yearFrom / yearTo
   const getYearRange = (val: string) => {
@@ -230,7 +229,6 @@ export default function Finder() {
     return {
       type,
       genre: genreParam,
-      minRating,
       lang: selectedLanguage || undefined,
       provider: selectedProvider || undefined,
       yearFrom,
@@ -239,7 +237,7 @@ export default function Finder() {
       page: pageNum,
       batchSize,
     };
-  }, [type, selectedGenres, minRating, selectedLanguage, selectedProvider, yearFilter, sort]);
+  }, [type, selectedGenres, selectedLanguage, selectedProvider, yearFilter, sort]);
 
   const handleSearch = useCallback(async () => {
     const reqId = ++activeQueryIdRef.current;
@@ -363,8 +361,6 @@ export default function Finder() {
         if (hideWatched && libraryIds.has(String(item.externalId))) return false;
         // Sub-tab My List
         if (subTab === 'mylist') return libraryIds.has(String(item.externalId));
-        // Score Range / Min Rating (only if item has a rating > 0)
-        if (typeof item.rating === 'number' && item.rating > 0 && item.rating < minRating) return false;
         return true;
       });
 
@@ -373,7 +369,7 @@ export default function Finder() {
 
     // Normal browsing/filtering:
     // `results` is ALREADY retrieved from /api/finder with all filters:
-    // type, genre, minRating, lang, provider, yearFrom, yearTo, and sort!
+    // type, genre, lang, provider, yearFrom, yearTo, and sort!
     let items = results.filter((item) => {
       // Strict Type Enforcement: Only show titles matching the active tab
       if (item.type !== type) return false;
@@ -385,7 +381,7 @@ export default function Finder() {
     });
 
     return items.slice(0, 20);
-  }, [results, searchResults, hideWatched, subTab, libraryIds, minRating, type, selectedLanguage]);
+  }, [results, searchResults, hideWatched, subTab, libraryIds, type, selectedLanguage]);
 
   const pageTitle = type === 'series' ? 'TV SHOWS' : type === 'movie' ? 'MOVIES' : 'ANIME';
 
@@ -510,28 +506,6 @@ export default function Finder() {
               )}
             </div>
 
-            {/* Score Range Slider */}
-            <div className="filter-section-block">
-              <label className="section-block-label">SCORE RANGE</label>
-              <div className="slider-row">
-                <div className="slider-labels-row">
-                  <span>Min Score</span>
-                  <strong>{minRating === 0 ? 'All Scores' : `${minRating.toFixed(1)}+`}</strong>
-                </div>
-                <input
-                  type="range"
-                  min="0"
-                  max="9.5"
-                  step="0.5"
-                  value={minRating}
-                  onChange={(e) => {
-                    setMinRating(parseFloat(e.target.value));
-                  }}
-                  className="simkl-range-slider"
-                />
-              </div>
-            </div>
-
             {/* Language & Cinema Industry Filter */}
             <div className="filter-section-block">
               <label className="section-block-label" htmlFor="finder-lang-select">
@@ -616,7 +590,6 @@ export default function Finder() {
                   setSelectedGenres([]);
                   setSelectedProvider('');
                   setSelectedLanguage('');
-                  setMinRating(0);
                   setSearchQuery('');
                   setYearFilter('');
                 }}
@@ -850,7 +823,6 @@ export default function Finder() {
                   setSelectedGenres([]);
                   setSelectedProvider('');
                   setSelectedLanguage('');
-                  setMinRating(0);
                   setSearchQuery('');
                   setYearFilter('');
                 }}

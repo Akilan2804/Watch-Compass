@@ -916,8 +916,8 @@
 }
 
 .catalog-expand-btn:disabled {
-  opacity: 0.6;
-  cursor: wait;
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 .simkl-poster-card:hover {

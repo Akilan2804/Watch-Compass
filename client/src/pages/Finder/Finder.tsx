@@ -138,17 +138,25 @@ export default function Finder() {
   // Library cache for hide-watched and my-list tab
   const [libraryIds, setLibraryIds] = useState<Set<string>>(new Set());
 
-  // Results + Multi-page deep catalog pagination
+  // Results + 20-per-page catalog pagination (backing 5,000+ titles cleanly across pages)
   const [results, setResults] = useState<NormalizedTitle[]>([]);
   const [totalAvailable, setTotalAvailable] = useState<number>(0);
-  const [nextPage, setNextPage] = useState<number | null>(null);
+  const [totalPages, setTotalPages] = useState<number>(1);
   const [hasMore, setHasMore] = useState<boolean>(false);
-  const [loadingMore, setLoadingMore] = useState<boolean>(false);
   const [searchResults, setSearchResults] = useState<NormalizedTitle[] | null>(null);
   const [isSearching, setIsSearching] = useState(false);
   const [loading, setLoading] = useState(false);
   const activeQueryIdRef = useRef(0);
-  const loadMoreSentinelRef = useRef<HTMLDivElement>(null);
+  const filterSignature = `${type}|${selectedGenres.join(',')}|${minRating}|${selectedLanguage}|${selectedProvider}|${yearFilter}|${sort}`;
+  const [pageState, setPageState] = useState<{ sig: string; page: number }>({
+    sig: filterSignature,
+    page: 1,
+  });
+  const currentPage = pageState.sig === filterSignature ? pageState.page : 1;
+  const setCurrentPage = useCallback((pageNum: number) => {
+    setPageState({ sig: filterSignature, page: Math.max(1, pageNum) });
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, [filterSignature]);
   const randomPickStorageKey = user
     ? `wc_last_random_pick_${user.email?.toLowerCase() || user.id}`
     : 'wc_last_random_pick_guest';
@@ -238,16 +246,16 @@ export default function Finder() {
     const reqId = ++activeQueryIdRef.current;
     setLoading(true);
     try {
-      const res = await finderAPI.find(buildFinderParams(1, 10));
+      const res = await finderAPI.find(buildFinderParams(currentPage, 1));
       if (activeQueryIdRef.current !== reqId) return;
 
-      let items: NormalizedTitle[] = res.data.results || [];
+      let items: NormalizedTitle[] = (res.data.results || []).slice(0, 20);
       if (sortAsc) {
         items = [...items].reverse();
       }
       setResults(items);
       setTotalAvailable(res.data.totalAvailable || items.length);
-      setNextPage(res.data.nextPage ?? null);
+      setTotalPages(Math.max(1, res.data.totalPages || 1));
       setHasMore(Boolean(res.data.hasMore));
     } catch (err) {
       console.error('Finder error:', err);
@@ -256,76 +264,12 @@ export default function Finder() {
         setLoading(false);
       }
     }
-  }, [buildFinderParams, sortAsc]);
+  }, [buildFinderParams, currentPage, sortAsc]);
 
-  const loadMoreBatches = useCallback(async (batchPagesPerStep = 10, totalSteps = 1) => {
-    if (loading || loadingMore || !hasMore || !nextPage) return;
-    const reqId = activeQueryIdRef.current;
-    setLoadingMore(true);
-    let cursorPage: number | null = nextPage;
-    let moreLeft: boolean = hasMore;
-
-    try {
-      for (let step = 0; step < totalSteps; step++) {
-        if (!moreLeft || !cursorPage || activeQueryIdRef.current !== reqId) break;
-        const res = await finderAPI.find(buildFinderParams(cursorPage, batchPagesPerStep));
-        if (activeQueryIdRef.current !== reqId) break;
-
-        let incoming: NormalizedTitle[] = res.data.results || [];
-        if (sortAsc) {
-          incoming = [...incoming].reverse();
-        }
-
-        setResults((prev) => {
-          const seen = new Set(prev.map((p) => String(p.externalId)));
-          const merged = [...prev];
-          for (const item of incoming) {
-            const key = String(item.externalId);
-            if (!seen.has(key)) {
-              seen.add(key);
-              merged.push(item);
-            }
-          }
-          return merged;
-        });
-
-        cursorPage = res.data.nextPage ?? null;
-        moreLeft = Boolean(res.data.hasMore) && cursorPage !== null;
-        setTotalAvailable(res.data.totalAvailable || 0);
-        setNextPage(cursorPage);
-        setHasMore(moreLeft);
-      }
-    } catch (err) {
-      console.error('Finder load-more error:', err);
-    } finally {
-      if (activeQueryIdRef.current === reqId) {
-        setLoadingMore(false);
-      }
-    }
-  }, [buildFinderParams, hasMore, loading, loadingMore, nextPage, sortAsc]);
-
-  // Search when filters change
+  // Search when filters or currentPage change
   useEffect(() => {
     handleSearch();
   }, [handleSearch, subTab]);
-
-  // Auto-load next batch seamlessly via IntersectionObserver as user scrolls down
-  useEffect(() => {
-    if (searchQuery.trim() || !hasMore || loading || loadingMore) return;
-    const sentinel = loadMoreSentinelRef.current;
-    if (!sentinel) return;
-
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries[0]?.isIntersecting) {
-          loadMoreBatches(10, 1);
-        }
-      },
-      { rootMargin: '600px 0px' }
-    );
-    observer.observe(sentinel);
-    return () => observer.disconnect();
-  }, [hasMore, loadMoreBatches, loading, loadingMore, searchQuery]);
 
   const handleSearchQueryChange = (val: string) => {
     setSearchQuery(val);
@@ -429,7 +373,7 @@ export default function Finder() {
         return true;
       });
 
-      return items;
+      return items.slice(0, 20);
     }
 
     // Normal browsing/filtering:
@@ -445,7 +389,7 @@ export default function Finder() {
       return true;
     });
 
-    return items;
+    return items.slice(0, 20);
   }, [results, searchResults, hideWatched, subTab, libraryIds, minRating, type, selectedLanguage]);
 
   const pageTitle = type === 'series' ? 'TV SHOWS' : type === 'movie' ? 'MOVIES' : 'ANIME';
@@ -705,9 +649,9 @@ export default function Finder() {
               <span className="results-count-number">
                 {loading || isSearching
                   ? 'Searching...'
-                  : `${displayedItems.length.toLocaleString()} titles loaded${
+                  : `${displayedItems.length.toLocaleString()} titles${
                       !searchQuery.trim() && totalAvailable > displayedItems.length
-                        ? ` · ${totalAvailable.toLocaleString()} in catalog`
+                        ? ` · Page ${currentPage} of ${totalPages.toLocaleString()} (${totalAvailable.toLocaleString()} in catalog)`
                         : ''
                     }`}
               </span>
@@ -802,7 +746,7 @@ export default function Finder() {
             <>
               <div className="simkl-cards-container poster-mode">
               {displayedItems.map((item, index) => {
-                const rankNumber = index + 1;
+                const rankNumber = (!searchQuery.trim() ? (currentPage - 1) * 20 : 0) + index + 1;
                 const isWatched = libraryIds.has(String(item.externalId));
 
                 return (
@@ -871,29 +815,30 @@ export default function Finder() {
               })}
               </div>
 
-              {/* Deep Catalog Infinite Scroll & Fast-Expand Controls (5,000+ titles support) */}
-              {!searchQuery.trim() && (hasMore || loadingMore) && (
-                <div className="load-more-catalog-bar" ref={loadMoreSentinelRef}>
+              {/* Clean 20-per-page Catalog Pagination */}
+              {!searchQuery.trim() && (currentPage > 1 || hasMore) && (
+                <div className="load-more-catalog-bar">
                   <span className="catalog-total-pill">
-                    Showing <strong>{displayedItems.length.toLocaleString()}</strong> of{' '}
-                    <strong>{Math.max(displayedItems.length, totalAvailable).toLocaleString()}</strong> titles
+                    Showing <strong>{displayedItems.length}</strong> titles on Page{' '}
+                    <strong>{currentPage}</strong> of <strong>{totalPages.toLocaleString()}</strong> (
+                    <strong>{totalAvailable.toLocaleString()}</strong> in catalog)
                   </span>
                   <div className="catalog-expand-actions">
                     <button
                       type="button"
                       className="catalog-expand-btn"
-                      disabled={loadingMore}
-                      onClick={() => loadMoreBatches(10, 1)}
+                      disabled={currentPage <= 1 || loading}
+                      onClick={() => setCurrentPage(currentPage - 1)}
                     >
-                      {loadingMore ? 'Loading more titles...' : 'Load +200 More'}
+                      ← Prev 20
                     </button>
                     <button
                       type="button"
                       className="catalog-expand-btn primary"
-                      disabled={loadingMore}
-                      onClick={() => loadMoreBatches(25, 2)}
+                      disabled={!hasMore || loading}
+                      onClick={() => setCurrentPage(currentPage + 1)}
                     >
-                      {loadingMore ? 'Expanding catalog...' : 'Load +1,000 Fast'}
+                      Next 20 →
                     </button>
                   </div>
                 </div>

@@ -10,6 +10,7 @@ import {
   FiX,
   FiPlay,
   FiRefreshCw,
+  FiMessageSquare,
 } from 'react-icons/fi';
 import { FaDice } from 'react-icons/fa';
 import { finderAPI, libraryAPI, titlesAPI } from '../../services/api';
@@ -596,6 +597,17 @@ export default function Finder() {
               >
                 Reset All Filters
               </button>
+            </div>
+
+            {/* Requests, Updates & Issue Reports */}
+            <div className="sidebar-requests-card">
+              <span className="section-block-label">REQUESTS & QUERIES</span>
+              <p className="sidebar-requests-hint">
+                Missing a movie, series, anime, or facing any issue?
+              </p>
+              <Link to="/requests" className="btn-requests-link" id="sidebar-requests-btn">
+                <FiMessageSquare /> Request Title / Report Issue
+              </Link>
             </div>
           </aside>
         ) : null}

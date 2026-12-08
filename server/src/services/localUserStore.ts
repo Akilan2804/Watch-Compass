@@ -265,3 +265,106 @@ export function markLocalEpisode(userId: string, entryId: string, episodeNumber:
   persistLibrary();
   return items[idx];
 }
+
+// ── User Requests / Queries / Issues Persistence ────────────
+export interface LocalUserRequestRecord {
+  id: string;
+  userId: string;
+  userName: string;
+  userEmail: string;
+  category: 'movie' | 'series' | 'anime' | 'issue' | 'other';
+  subject: string;
+  languageOrPlatform: string;
+  details: string;
+  status: 'open' | 'reviewed' | 'resolved';
+  ownerReply: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+const REQUESTS_FILE = path.join(process.cwd(), '.data', 'requests.json');
+let requestsStore: LocalUserRequestRecord[] = [];
+let requestsHydrated = false;
+
+function hydrateRequests(): void {
+  if (requestsHydrated) return;
+  requestsHydrated = true;
+  try {
+    if (!fs.existsSync(REQUESTS_FILE)) return;
+    const raw = fs.readFileSync(REQUESTS_FILE, 'utf8');
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed)) {
+      requestsStore = parsed as LocalUserRequestRecord[];
+    }
+  } catch {
+    // Non-fatal
+  }
+}
+
+function persistRequests(): void {
+  try {
+    const dir = path.dirname(REQUESTS_FILE);
+    if (!fs.existsSync(dir)) {
+      fs.mkdirSync(dir, { recursive: true });
+    }
+    fs.writeFileSync(REQUESTS_FILE, JSON.stringify(requestsStore, null, 2));
+  } catch {
+    // Non-fatal
+  }
+}
+
+export function createLocalRequest(payload: {
+  userId: string;
+  userName: string;
+  userEmail: string;
+  category: 'movie' | 'series' | 'anime' | 'issue' | 'other';
+  subject: string;
+  languageOrPlatform?: string;
+  details: string;
+}): LocalUserRequestRecord {
+  hydrateRequests();
+  const now = new Date().toISOString();
+  const created: LocalUserRequestRecord = {
+    id: crypto.randomUUID(),
+    userId: payload.userId,
+    userName: payload.userName,
+    userEmail: payload.userEmail,
+    category: payload.category,
+    subject: payload.subject,
+    languageOrPlatform: payload.languageOrPlatform || '',
+    details: payload.details,
+    status: 'open',
+    ownerReply: '',
+    createdAt: now,
+    updatedAt: now,
+  };
+  requestsStore.unshift(created);
+  persistRequests();
+  return created;
+}
+
+export function getLocalRequestsByUser(userId: string): LocalUserRequestRecord[] {
+  hydrateRequests();
+  return requestsStore.filter((r) => r.userId === userId);
+}
+
+export function getAllLocalRequests(): LocalUserRequestRecord[] {
+  hydrateRequests();
+  return [...requestsStore];
+}
+
+export function updateLocalRequest(
+  requestId: string,
+  updates: { status?: 'open' | 'reviewed' | 'resolved'; ownerReply?: string }
+): LocalUserRequestRecord | null {
+  hydrateRequests();
+  const idx = requestsStore.findIndex((r) => r.id === requestId);
+  if (idx < 0) return null;
+  requestsStore[idx] = {
+    ...requestsStore[idx],
+    ...updates,
+    updatedAt: new Date().toISOString(),
+  };
+  persistRequests();
+  return requestsStore[idx];
+}

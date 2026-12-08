@@ -15,6 +15,7 @@ import titlesRoutes from './routes/titles';
 import finderRoutes from './routes/finder';
 import libraryRoutes from './routes/library';
 import discoverRoutes from './routes/discover';
+import requestRoutes from './routes/requests';
 
 const app = express();
 
@@ -59,6 +60,7 @@ app.use('/api/titles', titlesRoutes);
 app.use('/api/finder', finderRoutes);
 app.use('/api/library', libraryRoutes);
 app.use('/api/discover', discoverRoutes);
+app.use('/api/requests', requestRoutes);
 
 // ── Error handling ──────────────────────────────────────
 app.use(notFound);

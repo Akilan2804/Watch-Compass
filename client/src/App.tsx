@@ -8,6 +8,7 @@ import TitleDetail from './pages/TitleDetail/TitleDetail';
 import Library from './pages/Library/Library';
 import Premieres from './pages/Premieres/Premieres';
 import Trending from './pages/Trending/Trending';
+import Requests from './pages/Requests/Requests';
 import AuthPage from './pages/Auth/Auth';
 import './App.css';
 
@@ -70,6 +71,7 @@ function AppRoutes() {
           <Route path="/premieres" element={<ProtectedRoute><Premieres /></ProtectedRoute>} />
           <Route path="/search"    element={<ProtectedRoute><Search /></ProtectedRoute>} />
           <Route path="/library"   element={<ProtectedRoute><Library /></ProtectedRoute>} />
+          <Route path="/requests"  element={<ProtectedRoute><Requests /></ProtectedRoute>} />
           <Route path="/title/:source/:id" element={<ProtectedRoute><TitleDetail /></ProtectedRoute>} />
 
           {/* Fallback → login */}

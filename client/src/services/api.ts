@@ -106,4 +106,20 @@ export const libraryAPI = {
     api.post(`/library/${id}/episodes`, { episodeNumber }),
 };
 
+// ──────────────────────────────────────────────────────────
+// Requests / Queries / Issues
+// ──────────────────────────────────────────────────────────
+export const requestsAPI = {
+  getAll: (scope?: 'mine' | 'all') =>
+    api.get('/requests', { params: scope === 'all' ? { scope: 'all' } : undefined }),
+  submit: (data: {
+    category: 'movie' | 'series' | 'anime' | 'issue' | 'other';
+    subject: string;
+    languageOrPlatform?: string;
+    details: string;
+  }) => api.post('/requests', data),
+  updateStatus: (id: string, data: { status?: 'open' | 'reviewed' | 'resolved'; ownerReply?: string }) =>
+    api.patch(`/requests/${id}`, data),
+};
+
 export default api;

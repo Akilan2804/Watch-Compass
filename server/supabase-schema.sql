@@ -17,3 +17,21 @@ create table if not exists public.library_entries (
 );
 
 alter table public.library_entries enable row level security;
+
+-- User requests, content updates, and issue reports
+create table if not exists public.user_requests (
+  id uuid default gen_random_uuid() primary key,
+  user_id uuid not null,
+  user_name text not null,
+  user_email text not null,
+  category text not null check (category in ('movie', 'series', 'anime', 'issue', 'other')),
+  subject text not null,
+  language_or_platform text default '',
+  details text not null,
+  status text not null default 'open' check (status in ('open', 'reviewed', 'resolved')),
+  owner_reply text default '',
+  created_at timestamptz default now(),
+  updated_at timestamptz default now()
+);
+
+alter table public.user_requests enable row level security;

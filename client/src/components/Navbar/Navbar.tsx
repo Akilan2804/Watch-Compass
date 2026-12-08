@@ -9,7 +9,9 @@ export default function Navbar() {
   const navigate = useNavigate();
   const location = useLocation();
   const [searchQuery, setSearchQuery] = useState('');
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [openMobilePath, setOpenMobilePath] = useState<string | null>(null);
+  const mobileMenuOpen = openMobilePath === location.pathname;
+  const setMobileMenuOpen = (open: boolean) => setOpenMobilePath(open ? location.pathname : null);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const userMenuRef = useRef<HTMLDivElement>(null);
 
@@ -22,8 +24,6 @@ export default function Navbar() {
     document.addEventListener('mousedown', handleClick);
     return () => document.removeEventListener('mousedown', handleClick);
   }, []);
-
-  useEffect(() => { setMobileMenuOpen(false); }, [location.pathname]);
 
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();

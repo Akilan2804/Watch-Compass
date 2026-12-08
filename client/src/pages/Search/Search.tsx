@@ -256,9 +256,11 @@ export default function Search() {
   useEffect(() => {
     const trimmed = query.trim();
     if (!trimmed) {
-      setResults([]);
-      setLoading(false);
-      return;
+      const clearTimer = setTimeout(() => {
+        setResults([]);
+        setLoading(false);
+      }, 0);
+      return () => clearTimeout(clearTimer);
     }
 
     setLoading(true);

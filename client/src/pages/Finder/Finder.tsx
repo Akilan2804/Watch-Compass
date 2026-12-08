@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useRef } from 'react';
+import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { useSearchParams, useNavigate, Link } from 'react-router-dom';
 import {
   FiFilter,
@@ -153,11 +153,6 @@ export default function Finder() {
     } catch {}
   }, [type, selectedGenres, minRating, selectedProvider, yearFilter, searchQuery, randomPickStorageKey]);
 
-  // Search when filters change
-  useEffect(() => {
-    handleSearch();
-  }, [type, selectedProvider, selectedGenres, minRating, yearFilter, sort, subTab]);
-
   // Convert yearFilter ("2024", "2010s", "2000s") to yearFrom / yearTo
   const getYearRange = (val: string) => {
     if (!val) return { yearFrom: undefined, yearTo: undefined };
@@ -166,17 +161,15 @@ export default function Finder() {
     return { yearFrom: val, yearTo: val };
   };
 
-  const handleSearch = async () => {
+  const handleSearch = useCallback(async () => {
     setLoading(true);
     try {
       // Convert selected genre names → IDs for TMDB, or names for AniList
       let genreParam: string | undefined;
       if (selectedGenres.length > 0) {
         if (type === 'anime') {
-          // AniList accepts genre names directly
           genreParam = selectedGenres.join(',');
         } else {
-          // TMDB needs numeric genre IDs (TV vs Movie)
           const genreIdMap = type === 'series' ? TMDB_TV_GENRE_IDS : TMDB_MOVIE_GENRE_IDS;
           const ids = selectedGenres
             .map((g) => genreIdMap[g])
@@ -190,11 +183,11 @@ export default function Finder() {
       const res = await finderAPI.find({
         type,
         genre: genreParam,
-        minRating: minRating,
+        minRating,
         provider: selectedProvider || undefined,
         yearFrom,
         yearTo,
-        sort: sort,
+        sort,
         page: 1,
       });
 
@@ -208,18 +201,28 @@ export default function Finder() {
     } finally {
       setLoading(false);
     }
+  }, [type, selectedGenres, minRating, selectedProvider, yearFilter, sort, sortAsc]);
+
+  // Search when filters change
+  useEffect(() => {
+    handleSearch();
+  }, [handleSearch, subTab]);
+
+  const handleSearchQueryChange = (val: string) => {
+    setSearchQuery(val);
+    if (val.trim().length < 2) {
+      setSearchResults(null);
+      setIsSearching(false);
+    } else {
+      setIsSearching(true);
+    }
   };
 
   // Live title search across full database when user enters a query in the filter search box
   useEffect(() => {
     const q = searchQuery.trim();
-    if (q.length < 2) {
-      setSearchResults(null);
-      setIsSearching(false);
-      return;
-    }
+    if (q.length < 2) return;
 
-    setIsSearching(true);
     const timer = setTimeout(async () => {
       try {
         const res = await titlesAPI.search(q, 1, type);
@@ -430,14 +433,14 @@ export default function Finder() {
                 type="text"
                 placeholder={`By ${pageTitle} Title...`}
                 value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
+                onChange={(e) => handleSearchQueryChange(e.target.value)}
                 className="filter-search-input"
               />
               {searchQuery && (
                 <button
                   type="button"
                   className="clear-search-btn"
-                  onClick={() => setSearchQuery('')}
+                  onClick={() => handleSearchQueryChange('')}
                   title="Clear search"
                 >
                   ✕

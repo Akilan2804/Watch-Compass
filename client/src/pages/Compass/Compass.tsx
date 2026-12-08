@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import {
   FiCompass,
@@ -13,7 +13,7 @@ import {
   FiExternalLink,
   FiTv,
 } from 'react-icons/fi';
-import { finderAPI, titlesAPI, libraryAPI } from '../../services/api';
+import { finderAPI, titlesAPI } from '../../services/api';
 import type { NormalizedTitle } from '../../types';
 import { LANGUAGES, STREAMING_PROVIDERS } from '../../types';
 import { useAuth } from '../../hooks/useAuth';
@@ -195,14 +195,6 @@ export default function Compass() {
 
     try {
       addToList(currentRecommendation, 'watching');
-      libraryAPI.add({
-        externalId: currentRecommendation.externalId,
-        source: currentRecommendation.source,
-        type: currentRecommendation.type,
-        status: 'plan_to_watch',
-        title: currentRecommendation.title,
-        posterPath: currentRecommendation.posterPath,
-      }).catch(() => {});
       setIsInWatchlist(true);
       setWatchlistSuccessMsg('Added to your Watchlist! 🎯');
       setTimeout(() => setWatchlistSuccessMsg(''), 3500);
@@ -212,6 +204,11 @@ export default function Compass() {
     }
   };
 
+  const nextTitleRef = useRef(handleNextTitle);
+  useEffect(() => {
+    nextTitleRef.current = handleNextTitle;
+  });
+
   // Keyboard shortcut: Spacebar to spin again
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -219,13 +216,13 @@ export default function Compass() {
         const target = e.target as HTMLElement;
         if (target.tagName !== 'INPUT' && target.tagName !== 'SELECT' && target.tagName !== 'TEXTAREA') {
           e.preventDefault();
-          handleNextTitle();
+          nextTitleRef.current();
         }
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [hasSpun, isSpinning, activeTrailerUrl, candidatePool, seenHistory, currentRecommendation, lastFilterSignature]);
+  }, [hasSpun, isSpinning, activeTrailerUrl]);
 
   const activeVibeObj = VIBES.find((v) => v.id === selectedVibe);
   const selectedProviderObj = STREAMING_PROVIDERS.find((p) => p.id === selectedProvider);

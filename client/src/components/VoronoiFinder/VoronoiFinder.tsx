@@ -215,7 +215,6 @@ function VoronoiFinderInner({
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
   const titlesRef = useRef<NormalizedTitle[]>(titles);
-  titlesRef.current = titles;
 
   const gridRef = useRef<GridMeta | null>(null);
   const activeTitleIdxRef = useRef<number>(-1);
@@ -242,11 +241,15 @@ function VoronoiFinderInner({
   const resolvedTier: ResolvedTier = perfMode === 'auto' ? autoTier : perfMode;
   const tierConfig = TIER_CONFIGS[resolvedTier];
   const tierConfigRef = useRef<TierConfig>(tierConfig);
-  tierConfigRef.current = tierConfig;
   const perfModeRef = useRef<PerfMode>(perfMode);
-  perfModeRef.current = perfMode;
   const autoTierRef = useRef<ResolvedTier>(autoTier);
-  autoTierRef.current = autoTier;
+
+  useEffect(() => {
+    titlesRef.current = titles;
+    tierConfigRef.current = tierConfig;
+    perfModeRef.current = perfMode;
+    autoTierRef.current = autoTier;
+  }, [titles, tierConfig, perfMode, autoTier]);
 
   const [telemetry, setTelemetry] = useState<{ fps: number; frameMs: number; idle: boolean }>({
     fps: 60,
@@ -289,8 +292,16 @@ function VoronoiFinderInner({
   // Separate crisp HD (w500) image cache only for hero center posters
   const hdCacheRef = useRef<Map<string, HTMLImageElement>>(new Map());
 
-  const [loadedPosterCount, setLoadedPosterCount] = useState(0);
+  const [loadedPosterState, setLoadedPosterState] = useState<{ key: string; count: number }>({
+    key: universeKey,
+    count: 0,
+  });
+  const loadedPosterCount = loadedPosterState.key === universeKey ? loadedPosterState.count : 0;
   const [cellCount, setCellCount] = useState(0);
+  const universeKeyRef = useRef(universeKey);
+  useEffect(() => {
+    universeKeyRef.current = universeKey;
+  }, [universeKey]);
 
   // Initialize offscreen sprite atlas once
   useEffect(() => {
@@ -319,7 +330,6 @@ function VoronoiFinderInner({
     bgPaintRowRef.current = 0;
     newAtlasPaintCountRef.current = 999;
     needsDrawRef.current = true;
-    setLoadedPosterCount(0);
 
     const atlas = atlasCanvasRef.current;
     const atlasCtx = atlas?.getContext('2d');
@@ -375,7 +385,7 @@ function VoronoiFinderInner({
             scheduleRenderRef.current();
 
             if (loadedSlotsRef.current.size % 60 === 0 || pendingQueueRef.current.length === 0) {
-              setLoadedPosterCount(loadedSlotsRef.current.size);
+              setLoadedPosterState({ key: universeKeyRef.current, count: loadedSlotsRef.current.size });
             }
           }
           pump();
@@ -998,6 +1008,7 @@ function VoronoiFinderInner({
   };
 
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (canvasRef.current) canvasRef.current.style.cursor = 'grabbing';
     dragRef.current = {
       active: true,
       startX: e.clientX,
@@ -1009,6 +1020,7 @@ function VoronoiFinderInner({
   };
 
   const handlePointerUp = () => {
+    if (canvasRef.current) canvasRef.current.style.cursor = 'pointer';
     const wasClick = dragRef.current.active && !dragRef.current.moved;
     dragRef.current.active = false;
     if (wasClick && activeTitleIdxRef.current >= 0) {
@@ -1034,7 +1046,7 @@ function VoronoiFinderInner({
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
         onWheel={handleWheel}
-        style={{ cursor: dragRef.current.active ? 'grabbing' : 'pointer' }}
+        style={{ cursor: 'pointer' }}
       />
 
       {loading && (

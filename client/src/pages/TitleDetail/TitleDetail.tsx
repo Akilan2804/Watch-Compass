@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { FiChevronLeft, FiChevronRight } from 'react-icons/fi';
 import { titlesAPI } from '../../services/api';
@@ -19,16 +19,12 @@ export default function TitleDetail() {
   const [error, setError] = useState('');
   const recsScrollRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
+  const loadDetail = useCallback(async () => {
     if (!source || !id) return;
-    loadDetail();
-  }, [source, id, typeParam]);
-
-  const loadDetail = async () => {
     setLoading(true);
     setError('');
     try {
-      const res = await titlesAPI.detail(source!, id!, typeParam);
+      const res = await titlesAPI.detail(source, id, typeParam);
       setTitleData(res.data.normalized);
       setRawData(res.data.raw);
     } catch (err: any) {
@@ -37,7 +33,11 @@ export default function TitleDetail() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [source, id, typeParam]);
+
+  useEffect(() => {
+    loadDetail();
+  }, [loadDetail]);
 
   if (loading) {
     return (

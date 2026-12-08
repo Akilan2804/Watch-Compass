@@ -55,9 +55,16 @@ export function useMyList() {
   const { user } = useAuth();
   const storageKey = getStorageKey(user);
   const storageKeyRef = useRef(storageKey);
-  storageKeyRef.current = storageKey;
 
-  const [list, setList] = useState<MyListItem[]>(() => readList(storageKey));
+  useEffect(() => {
+    storageKeyRef.current = storageKey;
+  }, [storageKey]);
+
+  const [listState, setListState] = useState<{ key: string; items: MyListItem[] }>(() => ({
+    key: storageKey,
+    items: readList(storageKey),
+  }));
+  const list = listState.key === storageKey ? listState.items : readList(storageKey);
 
   // Clear legacy un-scoped shared key once so old items never leak between accounts
   useEffect(() => {
@@ -66,10 +73,8 @@ export function useMyList() {
     } catch {}
   }, []);
 
-  // Switch immediately to the active user's isolated list on login / logout / account change
+  // Fetch & merge user's cloud library on login / account switch
   useEffect(() => {
-    setList(readList(storageKey));
-
     if (!user) return;
 
     let cancelled = false;
@@ -80,9 +85,10 @@ export function useMyList() {
         const remoteEntries: any[] = res.data?.entries || [];
         if (remoteEntries.length === 0) return;
 
-        setList((prev) => {
+        setListState((prev) => {
+          const baseItems = prev.key === storageKey ? prev.items : readList(storageKey);
           const map = new Map<string, MyListItem>();
-          for (const item of prev) {
+          for (const item of baseItems) {
             map.set(String(item.externalId), item);
           }
           for (const e of remoteEntries) {
@@ -110,7 +116,7 @@ export function useMyList() {
           }
           const merged = Array.from(map.values());
           writeList(storageKey, merged);
-          return merged;
+          return { key: storageKey, items: merged };
         });
       })
       .catch(() => {
@@ -126,13 +132,13 @@ export function useMyList() {
   useEffect(() => {
     const onStorage = (e: StorageEvent) => {
       if (e.key === storageKey) {
-        setList(readList(storageKey));
+        setListState({ key: storageKey, items: readList(storageKey) });
       }
     };
     const onLocalSync = (e: Event) => {
       const detailKey = (e as CustomEvent<string>).detail;
       if (detailKey === storageKey) {
-        setList(readList(storageKey));
+        setListState({ key: storageKey, items: readList(storageKey) });
       }
     };
     window.addEventListener('storage', onStorage);
@@ -179,7 +185,7 @@ export function useMyList() {
         next = [newItem, ...current];
       }
       writeList(key, next);
-      setList(next);
+      setListState({ key, items: next });
 
       if (user) {
         libraryAPI
@@ -198,7 +204,7 @@ export function useMyList() {
               item.externalId === extId ? { ...item, id: String(dbId) } : item
             );
             writeList(key, latest);
-            setList(latest);
+            setListState({ key, items: latest });
           })
           .catch(() => {});
       }
@@ -214,7 +220,7 @@ export function useMyList() {
       const target = current.find((item) => item.externalId === extId);
       const next = current.map((item) => (item.externalId === extId ? { ...item, status } : item));
       writeList(key, next);
-      setList(next);
+      setListState({ key, items: next });
 
       if (user) {
         libraryAPI.update(target?.id || extId, { status }).catch(() => {});
@@ -231,7 +237,7 @@ export function useMyList() {
       const target = current.find((item) => item.externalId === extId);
       const next = current.filter((item) => item.externalId !== extId);
       writeList(key, next);
-      setList(next);
+      setListState({ key, items: next });
 
       if (user) {
         libraryAPI.remove(target?.id || extId).catch(() => {});

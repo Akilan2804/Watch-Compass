@@ -2,6 +2,8 @@ import { Link } from 'react-router-dom';
 import { FiExternalLink } from 'react-icons/fi';
 import './Footer.css';
 
+const CURRENT_YEAR = new Date().getFullYear();
+
 export default function Footer() {
   return (
     <footer className="footer glass" id="main-footer">
@@ -45,7 +47,7 @@ export default function Footer() {
       </div>
 
       <div className="footer-bottom container">
-        <p>© {new Date().getFullYear()} Watch Compass. Built for movie and anime lovers.</p>
+        <p>© {CURRENT_YEAR} Watch Compass. Built for movie and anime lovers.</p>
       </div>
     </footer>
   );

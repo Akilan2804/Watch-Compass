@@ -61,7 +61,9 @@ export const register = async (req: Request, res: Response): Promise<void> => {
       return;
     }
 
-    const { name, email, password } = parsed.data;
+    const name = parsed.data.name.trim();
+    const email = parsed.data.email.trim().toLowerCase();
+    const { password } = parsed.data;
 
     // ── Supabase path ──
     let useLocalFallback = !supabaseUser;
@@ -185,7 +187,8 @@ export const login = async (req: Request, res: Response): Promise<void> => {
       return;
     }
 
-    const { email, password } = parsed.data;
+    const email = parsed.data.email.trim().toLowerCase();
+    const { password } = parsed.data;
 
     // ── Supabase path ──
     let useLocalFallback = !supabaseUser;

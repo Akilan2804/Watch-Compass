@@ -1,12 +1,26 @@
+import crypto from 'crypto';
 import dotenv from 'dotenv';
 dotenv.config();
 
+const rawJwtSecret = process.env.JWT_SECRET;
+const resolvedNodeEnv = process.env.NODE_ENV || 'development';
+const resolvedJwtSecret =
+  rawJwtSecret && rawJwtSecret !== 'fallback_secret_change_in_production'
+    ? rawJwtSecret
+    : resolvedNodeEnv === 'production'
+      ? crypto.randomBytes(32).toString('hex')
+      : 'watch_compass_dev_secret';
+
+if (resolvedNodeEnv === 'production' && (!rawJwtSecret || rawJwtSecret === 'fallback_secret_change_in_production')) {
+  console.warn('⚠️ JWT_SECRET not set in production; using an ephemeral cryptographic signing secret for this instance.');
+}
+
 export const config = {
   port: parseInt(process.env.PORT || '5000', 10),
-  nodeEnv: process.env.NODE_ENV || 'development',
+  nodeEnv: resolvedNodeEnv,
   mongoUri: process.env.MONGO_URI || '',
   jwt: {
-    secret: process.env.JWT_SECRET || 'fallback_secret_change_in_production',
+    secret: resolvedJwtSecret,
     expiresIn: process.env.JWT_EXPIRES_IN || '7d',
   },
   tmdb: {

@@ -18,15 +18,31 @@ import discoverRoutes from './routes/discover';
 import requestRoutes from './routes/requests';
 
 const app = express();
+app.set('trust proxy', 1);
+
+const EXTRA_ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGINS || '')
+  .split(',')
+  .map((o) => o.trim())
+  .filter(Boolean);
+
+const isAllowedOrigin = (origin?: string): boolean => {
+  if (!origin) return true; // non-browser tools / health checks / server-to-server
+  if (/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin)) return true;
+  if (origin === 'https://watch-compass-web.vercel.app') return true;
+  if (/^https:\/\/watch-compass-[a-z0-9-]+\.vercel\.app$/i.test(origin)) return true;
+  if (config.clientUrl && origin === config.clientUrl) return true;
+  if (EXTRA_ALLOWED_ORIGINS.includes(origin)) return true;
+  return false;
+};
 
 // ── Security & Parsing ──────────────────────────────────
 app.use(helmet());
 app.use(cors({
   origin: (origin, callback) => {
-    if (!origin || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) {
+    if (isAllowedOrigin(origin)) {
       callback(null, true);
     } else {
-      callback(null, true);
+      callback(new Error('Not allowed by CORS'));
     }
   },
   credentials: true,
@@ -43,12 +59,32 @@ if (config.nodeEnv === 'development') {
 // ── Rate limiting ───────────────────────────────────────
 const apiLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 200,
+  max: 250,
   message: { success: false, message: 'Too many requests. Try again later.' },
   standardHeaders: true,
   legacyHeaders: false,
 });
+
+const authLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 25,
+  message: { success: false, message: 'Too many authentication attempts. Try again later.' },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+const requestSubmitLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 20,
+  message: { success: false, message: 'Too many requests submitted. Please try again later.' },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
 app.use('/api', apiLimiter);
+app.use('/api/auth/login', authLimiter);
+app.use('/api/auth/register', authLimiter);
+app.post('/api/requests', requestSubmitLimiter);
 
 // ── Routes ──────────────────────────────────────────────
 app.get('/api/health', (_req, res) => {

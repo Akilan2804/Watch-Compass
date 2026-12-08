@@ -6,14 +6,18 @@ export interface AppError extends Error {
 }
 
 export const errorHandler = (err: AppError, _req: Request, res: Response, _next: NextFunction): void => {
-  const statusCode = err.statusCode || 500;
-  const message = err.message || 'Internal Server Error';
+  const statusCode = err.statusCode || (err.message === 'Not allowed by CORS' ? 403 : 500);
+  const rawMessage = err.message || 'Internal Server Error';
+  const safeMessage =
+    statusCode >= 500 && process.env.NODE_ENV === 'production'
+      ? 'Internal Server Error'
+      : rawMessage;
 
-  console.error(`[ERROR] ${statusCode} - ${message}`, err.stack);
+  console.error(`[ERROR] ${statusCode} - ${rawMessage}`, err.stack);
 
   res.status(statusCode).json({
     success: false,
-    message,
+    message: safeMessage,
     ...(process.env.NODE_ENV === 'development' && { stack: err.stack }),
   });
 };

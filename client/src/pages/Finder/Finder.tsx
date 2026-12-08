@@ -546,7 +546,7 @@ export default function Finder() {
                 {STREAMING_PROVIDERS.map((p) => (
                   <button
                     key={p.id || 'all-platforms'}
-                    className={`simkl-prov-pill ${!p.id ? 'full-span' : ''} ${selectedProvider === p.id ? 'active' : ''}`}
+                    className={`simkl-prov-pill ${selectedProvider === p.id ? 'active' : ''}`}
                     onClick={() => setSelectedProvider(selectedProvider === p.id ? '' : p.id)}
                   >
                     <span>{p.icon}</span>

@@ -246,16 +246,16 @@ const TMDB_PROVIDER_IDS: Record<string, string> = {
   zee5: '232',
   sonyliv: '237|2792',
   hulu: '15',
-  paramount: '531',
+  paramount: '531|582|1853|2303|2616|2304|633',
 };
 
 const PROVIDER_PREFERRED_REGIONS: Record<string, string[]> = {
   zee5: ['IN', 'US', 'GB'],
   sonyliv: ['IN', 'US', 'GB'],
   crunchyroll: ['US', 'IN', 'GB'],
-  max: ['US', 'IN'],
+  max: ['US', 'IN', 'GB'],
   hulu: ['US'],
-  paramount: ['US', 'IN'],
+  paramount: ['US', 'GB', 'IN'],
 };
 
 const LANGUAGE_WATCH_REGION: Record<string, string> = {

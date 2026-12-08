@@ -128,9 +128,23 @@ export const preferenceFinder = async (req: Request, res: Response): Promise<voi
       disney: 'Disney+',
       apple: 'Apple TV',
       crunchyroll: 'Crunchyroll',
-      max: 'Max (HBO)',
+      max: 'HBO Max',
+      paramount: 'Paramount+',
       zee5: 'ZEE5',
       sonyliv: 'SonyLIV',
+    };
+
+    const ANIME_GENRE_NAME_TO_TMDB_TV: Record<string, string> = {
+      Action: '10759',
+      Adventure: '10759',
+      Comedy: '35',
+      Drama: '18',
+      Fantasy: '10765',
+      'Sci-Fi': '10765',
+      Mystery: '9648',
+      Thriller: '9648',
+      Horror: '9648',
+      Music: '10402',
     };
 
     const mappedGenre = mapGenresForMediaType(genre, type);
@@ -140,7 +154,110 @@ export const preferenceFinder = async (req: Request, res: Response): Promise<voi
       zh: 'CN',
     };
 
-    // If anime type, use AniList
+    // If anime type WITH a streaming provider filter, resolve genuinely available anime via TMDB Watch Providers
+    if (type === 'anime' && provider) {
+      const pKey = provider.toLowerCase();
+      const provName = PROVIDER_NAMES[pKey] || provider;
+      const animeLang = lang && ['ja', 'ko', 'zh'].includes(lang.toLowerCase()) ? lang.toLowerCase() : 'ja';
+      const extraTvGenres = mappedGenre
+        ? mappedGenre.split(',').map((g) => ANIME_GENRE_NAME_TO_TMDB_TV[g.trim()]).filter(Boolean)
+        : [];
+      const tvAnimeGenres = Array.from(new Set(['16', ...extraTvGenres])).join(',');
+
+      const fetchProviderAnime = async (langFilter?: string) => {
+        const [tvData, mvData] = await Promise.allSettled([
+          discoverTMDB({
+            mediaType: 'tv',
+            genres: tvAnimeGenres,
+            minRating: minRatingNum || undefined,
+            minVotes: 0,
+            lang: langFilter,
+            yearFrom: yFrom || undefined,
+            yearTo: yTo || undefined,
+            sortBy: sort === 'release_date' ? 'first_air_date.desc' : tmdbSort[sort] || 'popularity.desc',
+            provider,
+            page: pageNum,
+          }),
+          discoverTMDB({
+            mediaType: 'movie',
+            genres: '16',
+            minRating: minRatingNum || undefined,
+            minVotes: 0,
+            lang: langFilter,
+            yearFrom: yFrom || undefined,
+            yearTo: yTo || undefined,
+            sortBy: tmdbSort[sort] || 'popularity.desc',
+            provider,
+            page: pageNum,
+          }),
+        ]);
+
+        const tvItems = tvData.status === 'fulfilled'
+          ? (tvData.value?.results || []).map(normalizeTMDBSearchResult).filter(Boolean)
+          : [];
+        const mvItems = mvData.status === 'fulfilled'
+          ? (mvData.value?.results || []).map(normalizeTMDBSearchResult).filter(Boolean)
+          : [];
+        const totalAvail =
+          (tvData.status === 'fulfilled' ? tvData.value?.total_results || 0 : 0) +
+          (mvData.status === 'fulfilled' ? mvData.value?.total_results || 0 : 0);
+        const totalPgs = Math.max(
+          tvData.status === 'fulfilled' ? tvData.value?.total_pages || 1 : 1,
+          mvData.status === 'fulfilled' ? mvData.value?.total_pages || 1 : 1
+        );
+
+        const interleaved: any[] = [];
+        const maxLen = Math.max(tvItems.length, mvItems.length);
+        for (let i = 0; i < maxLen; i++) {
+          if (i < tvItems.length) interleaved.push({ ...tvItems[i], type: 'anime' });
+          if (i < mvItems.length) interleaved.push({ ...mvItems[i], type: 'anime' });
+        }
+        return { items: interleaved, totalAvail, totalPgs };
+      };
+
+      let primary = await fetchProviderAnime(animeLang);
+      let results = primary.items;
+      let totalAvailable = primary.totalAvail;
+      let totalPages = Math.min(500, primary.totalPgs);
+
+      // If a provider (e.g., Paramount+) carries mainly Western/dubbed animation rather than JP-tagged series, fall back cleanly to animation on that provider
+      if (results.length < 5) {
+        const broad = await fetchProviderAnime(undefined);
+        const seen = new Set(results.map((r: any) => String(r.externalId)));
+        for (const item of broad.items) {
+          if (!seen.has(String(item.externalId))) {
+            seen.add(String(item.externalId));
+            results.push(item);
+          }
+        }
+        totalAvailable = Math.max(totalAvailable, broad.totalAvail);
+        totalPages = Math.max(totalPages, Math.min(500, broad.totalPgs));
+      }
+
+      results.forEach((r: any) => {
+        if (!r.streamingSources || r.streamingSources.length === 0) {
+          r.streamingSources = [{ name: provName, type: 'flatrate' }];
+        }
+      });
+
+      if (pagesPerBatch === 1) {
+        results = results.slice(0, 20);
+      }
+      const hasMoreAniProv = pageNum < totalPages;
+      res.json({
+        success: true,
+        results,
+        totalResults: results.length,
+        totalAvailable: totalAvailable || results.length,
+        totalPages: Math.max(1, totalPages),
+        page: pageNum,
+        nextPage: hasMoreAniProv ? pageNum + 1 : null,
+        hasMore: hasMoreAniProv,
+      });
+      return;
+    }
+
+    // If anime type without provider filter, use AniList
     if (type === 'anime') {
       const anilistGenres = mappedGenre ? mappedGenre.split(',') : [];
       const anilistCountry = lang ? ANILIST_COUNTRY_BY_LANG[lang.toLowerCase()] : undefined;

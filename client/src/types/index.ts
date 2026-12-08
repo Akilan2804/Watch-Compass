@@ -34,7 +34,8 @@ export const STREAMING_PROVIDERS = [
   { id: 'disney', label: 'Disney+', icon: '✨' },
   { id: 'apple', label: 'Apple TV', icon: '🍏' },
   { id: 'crunchyroll', label: 'Crunchyroll', icon: '🟠' },
-  { id: 'max', label: 'Max (HBO)', icon: '🟣' },
+  { id: 'max', label: 'HBO Max', icon: '🟣' },
+  { id: 'paramount', label: 'Paramount+', icon: '🏔️' },
   { id: 'zee5', label: 'ZEE5', icon: '🟪' },
   { id: 'sonyliv', label: 'SonyLIV', icon: '🟨' },
 ];

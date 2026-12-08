@@ -237,14 +237,25 @@ export interface DiscoverParams {
 }
 
 const TMDB_PROVIDER_IDS: Record<string, string> = {
-  netflix: '8',
-  prime: '9|119',
-  disney: '337',
-  apple: '350|2',
-  crunchyroll: '283',
-  max: '1899|384',
+  netflix: '8|1796',
+  prime: '9|119|613|2100|1898',
+  disney: '337|2336|122',
+  apple: '350|2|2243',
+  crunchyroll: '283|1968',
+  max: '1899|384|1825',
+  zee5: '232',
+  sonyliv: '237|2792',
   hulu: '15',
   paramount: '531',
+};
+
+const PROVIDER_PREFERRED_REGIONS: Record<string, string[]> = {
+  zee5: ['IN', 'US', 'GB'],
+  sonyliv: ['IN', 'US', 'GB'],
+  crunchyroll: ['US', 'IN', 'GB'],
+  max: ['US', 'IN'],
+  hulu: ['US'],
+  paramount: ['US', 'IN'],
 };
 
 const LANGUAGE_WATCH_REGION: Record<string, string> = {
@@ -340,16 +351,58 @@ export const discoverTMDB = async (params: DiscoverParams) => {
       if (withCrew) queryParams.with_crew = withCrew;
       if (withCast) queryParams.with_cast = withCast;
 
-      if (provider && TMDB_PROVIDER_IDS[provider.toLowerCase()]) {
-        queryParams.with_watch_providers = TMDB_PROVIDER_IDS[provider.toLowerCase()];
-        queryParams.watch_region = (normalizedLang && LANGUAGE_WATCH_REGION[normalizedLang]) || 'US';
-      }
-
       if (yearFrom) {
         queryParams[isMovie ? 'primary_release_date.gte' : 'first_air_date.gte'] = `${yearFrom}-01-01`;
       }
       if (yearTo) {
         queryParams[isMovie ? 'primary_release_date.lte' : 'first_air_date.lte'] = `${yearTo}-12-31`;
+      }
+
+      if (provider && TMDB_PROVIDER_IDS[provider.toLowerCase()]) {
+        const provKey = provider.toLowerCase();
+        queryParams.with_watch_providers = TMDB_PROVIDER_IDS[provKey];
+        const langRegion = normalizedLang ? LANGUAGE_WATCH_REGION[normalizedLang] : undefined;
+        const preferredRegions = PROVIDER_PREFERRED_REGIONS[provKey] || [langRegion || 'US', 'US', 'IN'];
+        const candidateRegions = Array.from(
+          new Set([...preferredRegions, ...(langRegion ? [langRegion] : []), 'US', 'IN'])
+        );
+
+        queryParams.with_watch_monetization_types = provKey === 'apple' ? 'flatrate|rent|buy' : 'flatrate';
+
+        let resolvedData: any = null;
+        for (const region of candidateRegions) {
+          const { data } = await tmdbClient.get(endpoint, {
+            params: { ...queryParams, watch_region: region },
+          });
+          if (!resolvedData) resolvedData = data;
+          if (Array.isArray(data?.results) && data.results.length > 0) {
+            resolvedData = data;
+            break;
+          }
+        }
+
+        // If flatrate-only returned zero across all regions, retry allowing free/ads/rent/buy for that provider
+        if (!resolvedData?.results?.length) {
+          const broadRegions = Array.from(new Set([candidateRegions[0], 'US', 'IN']));
+          for (const region of broadRegions) {
+            const { data } = await tmdbClient.get(endpoint, {
+              params: {
+                ...queryParams,
+                watch_region: region,
+                with_watch_monetization_types: 'flatrate|free|ads|rent|buy',
+              },
+            });
+            if (Array.isArray(data?.results) && data.results.length > 0) {
+              resolvedData = data;
+              break;
+            }
+          }
+        }
+
+        if (resolvedData) {
+          setCache(cacheKey, resolvedData, 3600);
+          return resolvedData;
+        }
       }
 
       const { data } = await tmdbClient.get(endpoint, { params: queryParams });

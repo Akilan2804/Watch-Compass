@@ -129,6 +129,8 @@ export const preferenceFinder = async (req: Request, res: Response): Promise<voi
       apple: 'Apple TV',
       crunchyroll: 'Crunchyroll',
       max: 'Max (HBO)',
+      zee5: 'ZEE5',
+      sonyliv: 'SonyLIV',
     };
 
     const mappedGenre = mapGenresForMediaType(genre, type);

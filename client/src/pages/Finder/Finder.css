@@ -539,6 +539,10 @@
   box-shadow: 0 0 10px rgba(91, 15, 24, 0.45);
 }
 
+.simkl-prov-pill.full-span {
+  grid-column: 1 / -1;
+}
+
 /* Language / Cinema World Selector */
 .sidebar-lang-select {
   width: 100%;

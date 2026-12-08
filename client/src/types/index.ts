@@ -35,6 +35,8 @@ export const STREAMING_PROVIDERS = [
   { id: 'apple', label: 'Apple TV', icon: '🍏' },
   { id: 'crunchyroll', label: 'Crunchyroll', icon: '🟠' },
   { id: 'max', label: 'Max (HBO)', icon: '🟣' },
+  { id: 'zee5', label: 'ZEE5', icon: '🟪' },
+  { id: 'sonyliv', label: 'SonyLIV', icon: '🟨' },
 ];
 
 export interface User {

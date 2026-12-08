@@ -62,10 +62,12 @@ export const getLibrary = async (req: AuthRequest, res: Response): Promise<void>
       const { data, error } = await query;
       if (!error) {
         const mapped = (data || []).map(mapSupabaseEntry);
-        res.json({ success: true, library: mapped, entries: mapped });
-        return;
+        if (mapped.length > 0) {
+          res.json({ success: true, library: mapped, entries: mapped });
+          return;
+        }
       }
-      if (!shouldFallbackLibrary(error)) {
+      if (error && !shouldFallbackLibrary(error)) {
         throw error;
       }
     }
@@ -214,7 +216,7 @@ export const updateLibraryEntry = async (req: AuthRequest, res: Response): Promi
         res.json({ success: true, entry: mapSupabaseEntry(data) });
         return;
       }
-      if (error && !shouldFallbackLibrary(error)) {
+      if (error && error.code !== 'PGRST116' && !shouldFallbackLibrary(error)) {
         res.status(404).json({ success: false, message: 'Library entry not found.' });
         return;
       }
@@ -271,7 +273,7 @@ export const removeFromLibrary = async (req: AuthRequest, res: Response): Promis
         res.json({ success: true, message: 'Removed from library.' });
         return;
       }
-      if (error && !shouldFallbackLibrary(error)) {
+      if (error && error.code !== 'PGRST116' && !shouldFallbackLibrary(error)) {
         res.status(404).json({ success: false, message: 'Library entry not found.' });
         return;
       }

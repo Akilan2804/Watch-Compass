@@ -4,7 +4,7 @@ import mongoose from 'mongoose';
 import { z } from 'zod';
 import User from '../models/User';
 import { config } from '../config';
-import { supabase, supabaseUser } from '../config/supabase';
+import { supabaseUser } from '../config/supabase';
 import { AuthRequest } from '../middleware/auth';
 import {
   createFallbackUser,
@@ -66,59 +66,8 @@ export const register = async (req: Request, res: Response): Promise<void> => {
     const { password } = parsed.data;
 
     // ── Supabase path ──
-    let useLocalFallback = !supabase && !supabaseUser;
-    if (supabase) {
-      try {
-        const { data, error } = await supabase.auth.admin.createUser({
-          email,
-          password,
-          email_confirm: true,
-          user_metadata: {
-            name,
-            role: 'user',
-            avatar: '',
-            preferences: {
-              favoriteGenres: [],
-              preferredTypes: ['movie', 'series', 'anime'],
-              preferredLanguages: [],
-            },
-          },
-        });
-
-        const isSupaEmailRateLimit = Boolean(error && /rate limit|too many requests/i.test(error.message || ''));
-        if (error && (isNetworkOrDnsError(error) || isSupaEmailRateLimit)) {
-          console.warn('⚠️ Supabase admin unavailable/rate-limited during registration, falling back:', error.message);
-          useLocalFallback = true;
-        } else if (error || !data?.user) {
-          const msg = error?.message || 'Registration failed.';
-          const isDuplicate = /already|exists|registered/i.test(msg);
-          res.status(400).json({
-            success: false,
-            message: isDuplicate ? 'Email already registered.' : msg,
-          });
-          return;
-        } else {
-          const resolvedName = (data.user.user_metadata?.name as string) || name;
-          const token = createToken(data.user.id, resolvedName, data.user.email);
-          setCookieToken(res, token);
-
-          res.status(201).json({
-            success: true,
-            message: 'Account created successfully.',
-            token,
-            user: formatSupabaseUser(data.user),
-          });
-          return;
-        }
-      } catch (supaErr) {
-        if (isNetworkOrDnsError(supaErr)) {
-          console.warn('⚠️ Supabase admin network exception during registration, using fallback.');
-          useLocalFallback = true;
-        } else {
-          throw supaErr;
-        }
-      }
-    } else if (supabaseUser) {
+    let useLocalFallback = !supabaseUser;
+    if (supabaseUser) {
       try {
         const { data, error } = await supabaseUser.auth.signUp({
           email,

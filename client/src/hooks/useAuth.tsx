@@ -1,5 +1,6 @@
 import { createContext, useContext, useState, useEffect, type ReactNode } from 'react';
 import { authAPI, setStoredAuthToken, clearStoredAuthToken } from '../services/api';
+import { syncUserLibrary } from './useMyList';
 import type { User } from '../types';
 
 interface AuthContextType {
@@ -26,7 +27,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     authAPI.getMe()
-      .then((res) => setUser(res.data.user))
+      .then((res) => {
+        setUser(res.data.user);
+        syncUserLibrary(res.data.user);
+      })
       .catch((err) => {
         if (err?.response?.status === 401) {
           clearStoredAuthToken();
@@ -43,6 +47,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setStoredAuthToken(res.data.token);
     }
     setUser(res.data.user);
+    syncUserLibrary(res.data.user);
   };
 
   const register = async (name: string, email: string, password: string) => {
@@ -52,6 +57,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setStoredAuthToken(res.data.token);
     }
     setUser(res.data.user);
+    syncUserLibrary(res.data.user);
   };
 
   const logout = async () => {

@@ -4,7 +4,11 @@ import { FiSearch, FiLogOut, FiBookmark, FiX, FiArrowRight } from 'react-icons/f
 import { useAuth } from '../../hooks/useAuth';
 import './TopBar.css';
 
-export default function TopBar() {
+interface TopBarProps {
+  hideSearch?: boolean;
+}
+
+export default function TopBar({ hideSearch = false }: TopBarProps) {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
   const [searchQuery, setSearchQuery] = useState('');
@@ -58,7 +62,7 @@ export default function TopBar() {
   return (
     <>
       {/* Search Overlay — full-screen backdrop */}
-      {searchOpen && (
+      {!hideSearch && searchOpen && (
         <div className="search-overlay-backdrop" onClick={() => { setSearchOpen(false); setSearchQuery(''); }} />
       )}
 
@@ -66,46 +70,48 @@ export default function TopBar() {
         <div className="topbar-right">
 
           {/* SIMKL-style Search Icon Button */}
-          <div className={`topbar-search-container ${searchOpen ? 'open' : ''}`} ref={searchOverlayRef}>
-            {/* Icon trigger */}
-            <button
-              className="topbar-search-icon-btn"
-              onClick={() => setSearchOpen(!searchOpen)}
-              title="Search"
-              id="topbar-search-btn"
-            >
-              {searchOpen ? <FiX /> : <FiSearch />}
-            </button>
+          {!hideSearch && (
+            <div className={`topbar-search-container ${searchOpen ? 'open' : ''}`} ref={searchOverlayRef}>
+              {/* Icon trigger */}
+              <button
+                className="topbar-search-icon-btn"
+                onClick={() => setSearchOpen(!searchOpen)}
+                title="Search"
+                id="topbar-search-btn"
+              >
+                {searchOpen ? <FiX /> : <FiSearch />}
+              </button>
 
-            {/* Expanded search panel */}
-            {searchOpen && (
-              <div className="topbar-search-panel">
-                <form onSubmit={handleSearchSubmit} className="topbar-search-form">
-                  <FiSearch className="search-panel-icon" />
-                  <input
-                    ref={searchInputRef}
-                    type="text"
-                    placeholder="Search movies, shows, anime..."
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    className="topbar-search-panel-input"
-                  />
-                  {searchQuery && (
-                    <button
-                      type="button"
-                      className="search-panel-clear"
-                      onClick={() => setSearchQuery('')}
-                    >
-                      <FiX />
+              {/* Expanded search panel */}
+              {searchOpen && (
+                <div className="topbar-search-panel">
+                  <form onSubmit={handleSearchSubmit} className="topbar-search-form">
+                    <FiSearch className="search-panel-icon" />
+                    <input
+                      ref={searchInputRef}
+                      type="text"
+                      placeholder="Search movies, shows, anime..."
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      className="topbar-search-panel-input"
+                    />
+                    {searchQuery && (
+                      <button
+                        type="button"
+                        className="search-panel-clear"
+                        onClick={() => setSearchQuery('')}
+                      >
+                        <FiX />
+                      </button>
+                    )}
+                    <button type="submit" className="search-panel-go" disabled={!searchQuery.trim()}>
+                      <FiArrowRight />
                     </button>
-                  )}
-                  <button type="submit" className="search-panel-go" disabled={!searchQuery.trim()}>
-                    <FiArrowRight />
-                  </button>
-                </form>
-              </div>
-            )}
-          </div>
+                  </form>
+                </div>
+              )}
+            </div>
+          )}
 
           {/* User Auth / Login */}
           <div className="user-auth-box" ref={userMenuRef}>

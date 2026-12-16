@@ -44,7 +44,7 @@ export default function Entry() {
   return (
     <div className="entry-page" id="entry-page">
       <div className="entry-topbar-row">
-        <TopBar />
+        <TopBar hideSearch />
       </div>
 
       <main className="entry-main">

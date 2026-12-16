@@ -48,12 +48,31 @@ export default function Entry() {
       </div>
 
       <main className="entry-main">
-        {/* Stylized Brand Header matching reference visual hierarchy */}
+        {/* Stylized Cinema Brand Mark */}
         <div className="entry-brand-lockup" aria-label="Watch Compass">
-          <div className="entry-logo-bracket">
-            <img src="/logo.png" alt="" className="entry-logo-emblem" />
-            <span className="entry-brand-watch">WATCH</span>
-            <span className="entry-brand-compass">COMPASS</span>
+          <div className="entry-logo-mark">
+            <span className="entry-corner entry-corner-tl" aria-hidden="true" />
+            <span className="entry-corner entry-corner-br" aria-hidden="true" />
+            <div className="entry-wordmark">
+              <span className="entry-word-watch">WATCH</span>
+              <span className="entry-compass-icon" aria-hidden="true">
+                <svg viewBox="0 0 36 36" fill="none">
+                  <circle cx="18" cy="18" r="15" stroke="url(#wcRingGrad)" strokeWidth="2.2" />
+                  <circle cx="18" cy="18" r="10.5" stroke="rgba(255,255,255,0.18)" strokeWidth="1" strokeDasharray="2 2" />
+                  <polygon points="18,4.5 21.6,18 18,15.6 14.4,18" fill="#ef4444" />
+                  <polygon points="18,31.5 21.6,18 18,20.4 14.4,18" fill="#fde08d" />
+                  <circle cx="18" cy="18" r="2.2" fill="#ffffff" />
+                  <defs>
+                    <linearGradient id="wcRingGrad" x1="0" y1="0" x2="36" y2="36" gradientUnits="userSpaceOnUse">
+                      <stop offset="0%" stopColor="#fde08d" />
+                      <stop offset="55%" stopColor="#f59e0b" />
+                      <stop offset="100%" stopColor="#ef4444" />
+                    </linearGradient>
+                  </defs>
+                </svg>
+              </span>
+              <span className="entry-word-compass">COMPASS</span>
+            </div>
           </div>
           <h1 className="entry-headline">Watch Compass : Your Guide to What to Watch Next</h1>
         </div>

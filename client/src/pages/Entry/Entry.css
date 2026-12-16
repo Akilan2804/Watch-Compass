@@ -34,42 +34,83 @@
   gap: 0.9rem;
 }
 
-.entry-logo-bracket {
+.entry-logo-mark {
   position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 0.55rem;
-  padding: 0.45rem 1rem;
-  border-top: 2px solid #f59e0b;
-  border-left: 2px solid #f59e0b;
-  border-bottom: 2px solid #dc2626;
-  border-right: 2px solid #dc2626;
-  border-radius: 6px;
-  background: rgba(11, 11, 14, 0.55);
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+  justify-content: center;
+  padding: 0.65rem 1.35rem;
+  background: radial-gradient(ellipse at center, rgba(220, 38, 38, 0.12) 0%, rgba(245, 158, 11, 0.05) 45%, transparent 75%);
 }
 
-.entry-logo-emblem {
-  width: 34px;
-  height: 34px;
-  border-radius: 50%;
-  object-fit: cover;
-  border: 1px solid rgba(245, 158, 11, 0.55);
+.entry-corner {
+  position: absolute;
+  width: 24px;
+  height: 18px;
+  pointer-events: none;
 }
 
-.entry-brand-watch {
-  font-size: clamp(1.5rem, 4vw, 2.25rem);
+.entry-corner-tl {
+  top: 0;
+  left: 0;
+  border-top: 2.5px solid #f59e0b;
+  border-left: 2.5px solid #fde08d;
+  border-top-left-radius: 3px;
+}
+
+.entry-corner-br {
+  bottom: 0;
+  right: 0;
+  border-bottom: 2.5px solid #ef4444;
+  border-right: 2.5px solid #f59e0b;
+  border-bottom-right-radius: 3px;
+}
+
+.entry-wordmark {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.65rem;
+  line-height: 1;
+}
+
+.entry-word-watch {
+  font-family: 'Space Grotesk', 'Inter', sans-serif;
+  font-size: clamp(1.65rem, 4.4vw, 2.55rem);
   font-weight: 900;
-  letter-spacing: 0.04em;
-  color: #dc2626;
-  text-shadow: 0 2px 12px rgba(220, 38, 38, 0.35);
+  letter-spacing: 0.07em;
+  background: linear-gradient(180deg, #ff5e5e 0%, #dc2626 60%, #991b1b 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+  filter: drop-shadow(0 4px 14px rgba(220, 38, 38, 0.35));
 }
 
-.entry-brand-compass {
-  font-size: clamp(1.5rem, 4vw, 2.25rem);
+.entry-compass-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: clamp(26px, 4.2vw, 36px);
+  height: clamp(26px, 4.2vw, 36px);
+  flex-shrink: 0;
+  filter: drop-shadow(0 0 10px rgba(245, 158, 11, 0.35));
+}
+
+.entry-compass-icon svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.entry-word-compass {
+  font-family: 'Space Grotesk', 'Inter', sans-serif;
+  font-size: clamp(1.65rem, 4.4vw, 2.55rem);
   font-weight: 900;
-  letter-spacing: 0.04em;
-  color: #ffffff;
+  letter-spacing: 0.07em;
+  background: linear-gradient(180deg, #ffffff 0%, #f8f1e7 65%, #d6cbb9 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+  filter: drop-shadow(0 4px 12px rgba(0, 0, 0, 0.5));
 }
 
 .entry-headline {
@@ -278,6 +319,16 @@
   .entry-main {
     gap: 1.1rem;
     padding: 0 0.9rem;
+  }
+  .entry-logo-mark {
+    padding: 0.55rem 0.95rem;
+  }
+  .entry-wordmark {
+    gap: 0.45rem;
+  }
+  .entry-corner {
+    width: 18px;
+    height: 14px;
   }
   .entry-share-bar {
     padding: 0.85rem;

@@ -40,28 +40,38 @@ export default function CinematicShowcase({
   const navigate = useNavigate();
   const { isInList, addToList, removeFromList, getStatus } = useMyList();
   const [showTrailerModal, setShowTrailerModal] = useState(false);
+  const [activeVideoKey, setActiveVideoKey] = useState<string | null>(null);
   const [showLibMenu, setShowLibMenu] = useState(false);
   const [galleryOpen, setGalleryOpen] = useState(true);
+  const [galleryTab, setGalleryTab] = useState<'all' | 'clips' | 'posters'>('all');
+  const [lightboxItem, setLightboxItem] = useState<{ url: string; label: string; videoKey?: string } | null>(null);
   const [actionNotice, setActionNotice] = useState('');
 
   const inList = isInList(title.externalId);
   const currentStatus = getStatus(title.externalId);
 
-  const trailerKey = title.trailerKey || 'zSWdZVtXT7E';
+  const defaultTrailerKey = title.trailerKey || 'zSWdZVtXT7E';
+  const effectiveVideoKey = activeVideoKey || defaultTrailerKey;
   const rating = title.rating || 8.0;
 
-  // ── Gallery Images: Pure, clean, authentic movie stills (no logos, promo badges or video thumbnails) ──
-  const backdrops = rawDetails?.images?.backdrops || [];
+  interface ScreenshotItem {
+    url: string;
+    label: string;
+    videoKey?: string;
+    isClip?: boolean;
+  }
 
-  // Helper: pick diverse images evenly spread across a quality-filtered sorted pool
-  const pickDiverse = (pool: any[], count: number): string[] => {
+  // ── 1. Scene Stills & Movie Clip Screenshots ──
+  const backdrops = rawDetails?.images?.backdrops || [];
+  const rawVideos = rawDetails?.videos?.results || [];
+  const animeEpisodes = rawDetails?.streamingEpisodes || [];
+
+  const pickDiverseBackdrops = (pool: any[], count: number): ScreenshotItem[] => {
     if (pool.length === 0) return [];
-    // Require minimum quality score, sort by vote_average DESC
     const qualityMin = 3.5;
     let sorted = pool
       .filter((b: any) => b?.file_path && (b?.vote_average || 0) >= qualityMin)
       .sort((a: any, b: any) => (b?.vote_average || 0) - (a?.vote_average || 0));
-    // If quality threshold is too strict, relax it
     if (sorted.length < 3) {
       sorted = pool
         .filter((b: any) => b?.file_path)
@@ -69,53 +79,126 @@ export default function CinematicShowcase({
     }
     if (sorted.length === 0) return [];
 
-    const result: string[] = [];
-    // Take first pick as the highest quality image
-    result.push(`https://image.tmdb.org/t/p/w780${sorted[0].file_path}`);
+    const result: ScreenshotItem[] = [
+      { url: `https://image.tmdb.org/t/p/w780${sorted[0].file_path}`, label: `${title.title} Scene Still 1` },
+    ];
 
     if (sorted.length <= count) {
-      // Pool too small — just take all in order
       for (let i = 1; i < sorted.length; i++) {
         const url = `https://image.tmdb.org/t/p/w780${sorted[i].file_path}`;
-        if (!result.includes(url)) result.push(url);
+        if (!result.some((r) => r.url === url)) {
+          result.push({ url, label: `${title.title} Scene Still ${result.length + 1}` });
+        }
       }
     } else {
-      // Evenly spread: skip first (already added) and pick at intervals through the rest
       const remaining = sorted.slice(1);
       const step = Math.max(1, Math.floor(remaining.length / (count - 1)));
       for (let i = 0; i < remaining.length && result.length < count; i += step) {
         const url = `https://image.tmdb.org/t/p/w780${remaining[i].file_path}`;
-        if (!result.includes(url)) result.push(url);
+        if (!result.some((r) => r.url === url)) {
+          result.push({ url, label: `${title.title} Scene Still ${result.length + 1}` });
+        }
       }
     }
     return result;
   };
 
-  // 1. Pure textless widescreen movie stills (iso_639_1 === null = no language overlay/logo)
+  // Textless widescreen movie scene stills first (never poster text/logos)
   const textlessPool: any[] = Array.isArray(backdrops)
-    ? backdrops.filter((b: any) => b?.file_path && b?.aspect_ratio >= 1.5 && b?.aspect_ratio <= 2.2 && !b?.iso_639_1)
+    ? backdrops.filter((b: any) => b?.file_path && b?.aspect_ratio >= 1.4 && b?.aspect_ratio <= 2.4 && !b?.iso_639_1)
     : [];
 
-  // 2. Fallback pool: any widescreen backdrop
   const anyWidescreenPool: any[] = Array.isArray(backdrops)
-    ? backdrops.filter((b: any) => b?.file_path && b?.aspect_ratio >= 1.5 && b?.aspect_ratio <= 2.2)
+    ? backdrops.filter((b: any) => b?.file_path && b?.aspect_ratio >= 1.4 && b?.aspect_ratio <= 2.4)
     : [];
 
-  const maxGallery = 6;
-  let galleryImages: string[] = pickDiverse(textlessPool, maxGallery);
+  // Video clip & trailer frame captures (prioritize actual Clips & Scenes, then Teasers & Trailers)
+  const videoPriority: Record<string, number> = {
+    Clip: 1,
+    Teaser: 2,
+    Trailer: 3,
+    Featurette: 4,
+    'Opening Credits': 5,
+  };
+  const clipFrames: ScreenshotItem[] = Array.isArray(rawVideos)
+    ? [...rawVideos]
+        .filter((v: any) => v?.site === 'YouTube' && v?.key)
+        .sort((a: any, b: any) => (videoPriority[a?.type] || 9) - (videoPriority[b?.type] || 9))
+        .slice(0, 6)
+        .map((v: any) => ({
+          url: `https://i.ytimg.com/vi/${v.key}/hqdefault.jpg`,
+          label: `${v.type || 'Clip'}: ${v.name || title.title}`,
+          videoKey: v.key,
+          isClip: true,
+        }))
+    : [];
 
-  // Fill remaining slots with any widescreen backdrops
-  if (galleryImages.length < maxGallery) {
-    const extra = pickDiverse(anyWidescreenPool, maxGallery);
-    for (const url of extra) {
-      if (!galleryImages.includes(url)) galleryImages.push(url);
-      if (galleryImages.length >= maxGallery) break;
+  // Anime streaming episode clip screenshots (AniList)
+  const animeClipFrames: ScreenshotItem[] = Array.isArray(animeEpisodes)
+    ? animeEpisodes
+        .filter((ep: any) => ep?.thumbnail)
+        .slice(0, 6)
+        .map((ep: any, idx: number) => ({
+          url: ep.thumbnail,
+          label: ep.title || `${title.title} Episode ${idx + 1}`,
+          isClip: true,
+        }))
+    : [];
+
+  const sceneStills: ScreenshotItem[] = [];
+  const pushUniqueScreenshot = (item: ScreenshotItem) => {
+    if (!item.url || sceneStills.some((s) => s.url === item.url)) return;
+    sceneStills.push(item);
+  };
+
+  // Interleave textless scene stills + actual video clip screenshots so every movie displays real clip stills
+  const maxScreenshots = 9;
+  const primaryStills = pickDiverseBackdrops(textlessPool, 6);
+  const clipPool = [...animeClipFrames, ...clipFrames];
+
+  const loopMax = Math.max(primaryStills.length, clipPool.length);
+  for (let i = 0; i < loopMax && sceneStills.length < maxScreenshots; i++) {
+    if (i < primaryStills.length) pushUniqueScreenshot(primaryStills[i]);
+    if (sceneStills.length < maxScreenshots && i < clipPool.length) pushUniqueScreenshot(clipPool[i]);
+  }
+
+  if (sceneStills.length < maxScreenshots) {
+    for (const extra of pickDiverseBackdrops(anyWidescreenPool, maxScreenshots)) {
+      if (sceneStills.length >= maxScreenshots) break;
+      pushUniqueScreenshot(extra);
     }
   }
 
-  // Final fallback to backdropPath
-  if (galleryImages.length === 0 && title.backdropPath) {
-    galleryImages = [title.backdropPath];
+  if (sceneStills.length === 0 && title.backdropPath) {
+    pushUniqueScreenshot({ url: title.backdropPath, label: `${title.title} Scene` });
+  }
+
+  // ── 2. Official Movie / Series / Anime Posters ──
+  const rawPosters = rawDetails?.images?.posters || [];
+  const posterImages: Array<{ url: string; label: string }> = [];
+  const pushUniquePoster = (url: string, label: string) => {
+    if (!url || posterImages.some((p) => p.url === url)) return;
+    posterImages.push({ url, label });
+  };
+
+  if (title.posterPath) {
+    pushUniquePoster(title.posterPath, `${title.title} Official Poster`);
+  }
+  if (Array.isArray(rawPosters) && rawPosters.length > 0) {
+    const sortedPosters = [...rawPosters]
+      .filter((p: any) => p?.file_path)
+      .sort((a: any, b: any) => {
+        const aNoText = !a.iso_639_1 ? 1 : 0;
+        const bNoText = !b.iso_639_1 ? 1 : 0;
+        if (aNoText !== bNoText) return bNoText - aNoText;
+        return (b.vote_average || 0) - (a.vote_average || 0);
+      });
+    for (let i = 0; i < sortedPosters.length && posterImages.length < 6; i++) {
+      pushUniquePoster(
+        `https://image.tmdb.org/t/p/w500${sortedPosters[i].file_path}`,
+        `${title.title} Poster ${posterImages.length + 1}`
+      );
+    }
   }
 
   // Director from rawDetails
@@ -345,7 +428,13 @@ export default function CinematicShowcase({
           </div>
 
           {/* Watch Trailer button */}
-          <button className="tdp-trailer-btn" onClick={() => setShowTrailerModal(true)}>
+          <button
+            className="tdp-trailer-btn"
+            onClick={() => {
+              setActiveVideoKey(null);
+              setShowTrailerModal(true);
+            }}
+          >
             <FiPlay /> Watch Trailer
           </button>
         </div>
@@ -359,18 +448,84 @@ export default function CinematicShowcase({
         </div>
       </div>
 
-      {/* ── 3. GALLERY SECTION ────────────────────────────── */}
+      {/* ── 3. POSTERS & MOVIE CLIP SCREENSHOTS GALLERY ─── */}
       <div className="tdp-gallery-section">
-        <button className="tdp-gallery-toggle" onClick={() => setGalleryOpen(!galleryOpen)}>
-          GALLERY <span className="tdp-toggle-arrow">{galleryOpen ? '▲' : '▼'}</span>
-        </button>
+        <div className="tdp-gallery-header-bar">
+          <button className="tdp-gallery-toggle" onClick={() => setGalleryOpen(!galleryOpen)}>
+            POSTERS &amp; CLIP SCREENSHOTS <span className="tdp-toggle-arrow">{galleryOpen ? '▲' : '▼'}</span>
+          </button>
+
+          {galleryOpen && (
+            <div className="tdp-gallery-tabs" role="tablist" aria-label="Gallery media type">
+              <button
+                type="button"
+                className={`tdp-gal-tab ${galleryTab === 'all' ? 'active' : ''}`}
+                onClick={() => setGalleryTab('all')}
+              >
+                All
+              </button>
+              <button
+                type="button"
+                className={`tdp-gal-tab ${galleryTab === 'clips' ? 'active' : ''}`}
+                onClick={() => setGalleryTab('clips')}
+              >
+                Clip Screenshots ({sceneStills.length})
+              </button>
+              <button
+                type="button"
+                className={`tdp-gal-tab ${galleryTab === 'posters' ? 'active' : ''}`}
+                onClick={() => setGalleryTab('posters')}
+              >
+                Posters ({posterImages.length})
+              </button>
+            </div>
+          )}
+        </div>
+
         {galleryOpen && (
-          <div className="tdp-gallery-grid">
-            {galleryImages.slice(0, 6).map((img, idx) => (
-              <div key={idx} className="tdp-gallery-item">
-                <img src={img} alt={`${title.title} still ${idx + 1}`} loading="lazy" />
+          <div className="tdp-gallery-body">
+            {(galleryTab === 'all' || galleryTab === 'clips') && sceneStills.length > 0 && (
+              <div className="tdp-gallery-subsection">
+                <h4 className="tdp-gallery-sublabel">Scene Stills &amp; Movie Clip Screenshots</h4>
+                <div className="tdp-gallery-grid">
+                  {sceneStills.map((item, idx) => (
+                    <button
+                      key={`still-${idx}`}
+                      type="button"
+                      className="tdp-gallery-item tdp-gallery-btn"
+                      onClick={() => setLightboxItem(item)}
+                      title={item.label}
+                    >
+                      <img src={item.url} alt={item.label} loading="lazy" />
+                      {item.isClip && (
+                        <span className="tdp-clip-badge">
+                          <FiPlay size={10} /> Clip Frame
+                        </span>
+                      )}
+                    </button>
+                  ))}
+                </div>
               </div>
-            ))}
+            )}
+
+            {(galleryTab === 'all' || galleryTab === 'posters') && posterImages.length > 0 && (
+              <div className="tdp-gallery-subsection">
+                <h4 className="tdp-gallery-sublabel">Official Posters</h4>
+                <div className="tdp-posters-grid">
+                  {posterImages.map((poster, idx) => (
+                    <button
+                      key={`poster-${idx}`}
+                      type="button"
+                      className="tdp-poster-item tdp-gallery-btn"
+                      onClick={() => setLightboxItem(poster)}
+                      title={poster.label}
+                    >
+                      <img src={poster.url} alt={poster.label} loading="lazy" />
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         )}
       </div>
@@ -467,15 +622,59 @@ export default function CinematicShowcase({
         </div>
       </div>
 
-      {/* ── Trailer Modal ─────────────────────────────────── */}
+      {/* ── Lightbox Preview Modal ─────────────────────────── */}
+      {lightboxItem && (
+        <div className="tdp-trailer-backdrop" onClick={() => setLightboxItem(null)}>
+          <div className="tdp-lightbox-modal" onClick={(e) => e.stopPropagation()}>
+            <button
+              className="tdp-trailer-close"
+              onClick={() => setLightboxItem(null)}
+              aria-label="Close image preview"
+            >
+              <FiX />
+            </button>
+            <img src={lightboxItem.url} alt={lightboxItem.label} className="tdp-lightbox-img" />
+            <div className="tdp-lightbox-caption-bar">
+              <span>{lightboxItem.label}</span>
+              {lightboxItem.videoKey && (
+                <button
+                  type="button"
+                  className="tdp-trailer-btn"
+                  onClick={() => {
+                    setActiveVideoKey(lightboxItem.videoKey || null);
+                    setLightboxItem(null);
+                    setShowTrailerModal(true);
+                  }}
+                >
+                  <FiPlay /> Play Clip
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── Trailer / Clip Modal ─────────────────────────────── */}
       {showTrailerModal && (
-        <div className="tdp-trailer-backdrop" onClick={() => setShowTrailerModal(false)}>
+        <div
+          className="tdp-trailer-backdrop"
+          onClick={() => {
+            setShowTrailerModal(false);
+            setActiveVideoKey(null);
+          }}
+        >
           <div className="tdp-trailer-modal" onClick={(e) => e.stopPropagation()}>
-            <button className="tdp-trailer-close" onClick={() => setShowTrailerModal(false)}>
+            <button
+              className="tdp-trailer-close"
+              onClick={() => {
+                setShowTrailerModal(false);
+                setActiveVideoKey(null);
+              }}
+            >
               <FiX />
             </button>
             <iframe
-              src={`https://www.youtube-nocookie.com/embed/${trailerKey}?autoplay=1`}
+              src={`https://www.youtube-nocookie.com/embed/${effectiveVideoKey}?autoplay=1`}
               title={`${title.title} Trailer`}
               allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
               allowFullScreen

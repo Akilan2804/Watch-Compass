@@ -502,7 +502,7 @@ const TMDB_GENRE_MAP: Record<string, string[]> = {
 // Details
 // ──────────────────────────────────────────────────────────
 export const getTMDBDetails = async (mediaType: TMDBMediaType, id: string) => {
-  const cacheKey = `tmdb:details:${mediaType}:${id}`;
+  const cacheKey = `tmdb:details:v2:${mediaType}:${id}`;
   const cached = getCache(cacheKey);
   if (cached) return cached;
 
@@ -511,7 +511,6 @@ export const getTMDBDetails = async (mediaType: TMDBMediaType, id: string) => {
       const { data } = await tmdbClient.get(`/${mediaType}/${id}`, {
         params: {
           append_to_response: 'credits,videos,similar,watch/providers,recommendations,images',
-          include_image_language: 'en,null',
         },
       });
       setCache(cacheKey, data, 3600 * 6);

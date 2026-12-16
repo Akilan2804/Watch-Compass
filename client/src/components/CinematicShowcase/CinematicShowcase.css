@@ -352,19 +352,27 @@
   margin: 0 auto;
 }
 
+.tdp-gallery-header-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  border-bottom: 1px solid rgba(255,255,255,0.06);
+  padding: 0.75rem 0;
+  margin-bottom: 0.85rem;
+}
+
 .tdp-gallery-toggle {
-  display: block;
-  width: 100%;
   background: transparent;
   border: none;
-  color: rgba(248,241,231,0.45);
-  font-size: 0.78rem;
-  font-weight: 700;
-  letter-spacing: 0.15em;
-  padding: 1.2rem 2.5rem;
-  text-align: center;
+  color: rgba(248,241,231,0.75);
+  font-size: 0.8rem;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  padding: 0.45rem 0;
+  text-align: left;
   cursor: pointer;
-  border-bottom: 1px solid rgba(255,255,255,0.05);
   transition: color 0.2s;
 }
 .tdp-gallery-toggle:hover {
@@ -374,21 +382,160 @@
   margin-left: 0.4rem;
 }
 
+.tdp-gallery-tabs {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+}
+
+.tdp-gal-tab {
+  background: rgba(91, 15, 24, 0.16);
+  border: 1px solid rgba(91, 15, 24, 0.35);
+  color: #d9ccba;
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 0.35rem 0.75rem;
+  border-radius: 9999px;
+  cursor: pointer;
+  transition: all 0.18s ease;
+}
+
+.tdp-gal-tab:hover {
+  border-color: #c49a6c;
+  color: #F8F1E7;
+}
+
+.tdp-gal-tab.active {
+  background: #5B0F18;
+  border-color: #9e1b2d;
+  color: #F8F1E7;
+}
+
+.tdp-gallery-body {
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+}
+
+.tdp-gallery-subsection {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.tdp-gallery-sublabel {
+  margin: 0;
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #c49a6c;
+}
+
 .tdp-gallery-grid {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  gap: 8px;
-  padding: 8px 0;
+  gap: 10px;
+  padding: 4px 0;
   animation: fadeIn 0.3s ease;
 }
 
 .tdp-gallery-item {
+  position: relative;
   overflow: hidden;
   aspect-ratio: 16/9;
   background: #141414;
   border-radius: 8px;
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.1);
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
+}
+
+.tdp-gallery-btn {
+  padding: 0;
+  cursor: pointer;
+  display: block;
+  width: 100%;
+}
+
+.tdp-clip-badge {
+  position: absolute;
+  bottom: 8px;
+  left: 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: rgba(11, 11, 11, 0.85);
+  border: 1px solid rgba(196, 154, 108, 0.45);
+  color: #F8F1E7;
+  font-size: 0.64rem;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 9999px;
+  backdrop-filter: blur(6px);
+}
+
+.tdp-posters-grid {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 10px;
+  animation: fadeIn 0.3s ease;
+}
+
+.tdp-poster-item {
+  position: relative;
+  overflow: hidden;
+  aspect-ratio: 2/3;
+  background: #141414;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
+}
+
+.tdp-poster-item img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: transform 0.35s ease;
+}
+
+.tdp-poster-item:hover img {
+  transform: scale(1.05);
+}
+
+.tdp-lightbox-modal {
+  position: relative;
+  width: 92%;
+  max-width: 920px;
+  max-height: 90vh;
+  background: #0e0a0c;
+  border: 1px solid rgba(91, 15, 24, 0.6);
+  border-radius: 14px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  box-shadow: 0 24px 64px rgba(0,0,0,0.85);
+}
+
+.tdp-lightbox-img {
+  width: 100%;
+  max-height: 76vh;
+  object-fit: contain;
+  background: #050507;
+  display: block;
+}
+
+.tdp-lightbox-caption-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.75rem 1.15rem;
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: #F8F1E7;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  flex-wrap: wrap;
 }
 
 .tdp-gallery-item img {
@@ -747,6 +894,9 @@
   .tdp-gallery-grid {
     grid-template-columns: repeat(2, 1fr);
   }
+  .tdp-posters-grid {
+    grid-template-columns: repeat(3, 1fr);
+  }
   .tdp-quote-section {
     padding: 1.25rem 1rem;
   }
@@ -770,6 +920,9 @@
 @media (max-width: 480px) {
   .tdp-gallery-grid {
     grid-template-columns: 1fr;
+  }
+  .tdp-posters-grid {
+    grid-template-columns: repeat(2, 1fr);
   }
   .tdp-meta-bar {
     flex-wrap: wrap;

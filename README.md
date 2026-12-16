@@ -23,12 +23,14 @@
 - Pick **Movies**, **TV Shows**, or **Anime**, streaming platform, mood/vibe, era, minimum score, and language, then spin the compass for an instant pick without repeats (<kbd>Spacebar</kbd> for next recommendation).
 
 ### 🎯 Preference Finder, Trending & Upcoming Premieres
-- **Preference Finder**: Multi-filter discovery across genres, streaming providers (Netflix, Prime Video, Disney+, Apple TV, Crunchyroll, Max), score slider, year/decade (`2010s`, `2000s`), sorting, and **Roll Random** dice picker.
-- **Trending & Premieres**: Daily Worldwide Top 10, regional language genre matrix (`EN`, `TA`, `HI`, `TE`, `ML`, `KO`, `JA`), upcoming theatrical premieres, and editorial detail modals with YouTube trailers.
+- **Preference Finder**: Multi-filter discovery across Movies, TV Shows, and Anime, regional cinema languages, streaming platforms (**Netflix**, **Prime Video**, **Disney+**, **Apple TV**, **Crunchyroll**, **HBO Max**, **Paramount+**, **ZEE5**, **SonyLIV**), year/decade (`2010s`, `2000s`), sorting, 20-per-page pagination, and 3D **Roll Random** dice picker.
+- **Title Details & Media Galleries**: Official trailers, cast & crew credits, streaming providers, and expandable **Scene Clip Screenshots** + **Official Posters** lightbox galleries.
+- **Trending & Premieres**: Daily Worldwide Top 10, regional language genre matrix, and upcoming theatrical premieres.
 
-### 📚 Account-Isolated My List & Library
-- 3-column organizer (**Watching**, **Completed**, **Favourite**) with per-account storage isolation (`wc_my_list_<account>`) synced with `/api/library` (Supabase Postgres + resilient fallback store).
-- JWT cookie authentication via Supabase Auth with resilient MongoDB / local bcrypt fallback.
+### 📚 Cross-Device Auth, My List & Requests
+- **Post-Login Entry & Auth**: Stylized entry page (`/`) linking directly to `/finder`, Sign Up with **Confirm Password**, and dual cookie + `Authorization: Bearer` token session handling so accounts and cloud libraries sync seamlessly across devices.
+- **My List**: 3-column organizer (**Watching**, **Completed**, **Favourite**) with per-account storage isolation (`wc_my_list_<account>`) synced with `/api/library` (Supabase PostgreSQL `library_entries` + resilient fallback).
+- **Requests & Queries (`/requests`)**: Users can request missing movies, series, anime, or report issues with `/api/requests` persistence and an owner inbox for replies/status updates.
 
 ---
 
@@ -38,7 +40,7 @@
 |---|---|
 | **Frontend** | React 19, TypeScript, Vite 8, React Router v7, TanStack Query, Axios, Recharts, Vanilla CSS, HTML5 2D Canvas |
 | **Backend** | Node.js, Express 5, TypeScript, Zod, JWT (`jsonwebtoken`), `bcryptjs`, `node-cache`, Helmet, CORS, Rate Limiting |
-| **Database & Auth** | Supabase (Auth + PostgreSQL `library_entries`), Mongoose / MongoDB fallback |
+| **Database & Auth** | Supabase (Auth + PostgreSQL `library_entries`, `user_requests`), Mongoose / MongoDB fallback |
 | **APIs** | TMDB v3 API (Movies & TV), AniList GraphQL API (Anime) |
 | **Hosting** | Vercel (Frontend), Render (Backend) |
 
@@ -63,12 +65,14 @@ TMDB_API_KEY=your_tmdb_api_key
 TMDB_BASE_URL=https://api.themoviedb.org/3
 ANILIST_BASE_URL=https://graphql.anilist.co
 CLIENT_URL=http://localhost:5173
+ALLOWED_ORIGINS=https://watch-compass-web.vercel.app
 SUPABASE_URL=https://your-project.supabase.co
 SUPABASE_ANON_KEY=your_supabase_publishable_or_anon_key
 SUPABASE_SERVICE_ROLE_KEY=your_supabase_secret_or_service_role_key
+OWNER_EMAIL=owner@example.com
 ```
 
-Optionally run [server/supabase-schema.sql](server/supabase-schema.sql) in your Supabase **SQL Editor** to enable `library_entries` persistence, then start the server:
+Run [server/supabase-schema.sql](server/supabase-schema.sql) in your Supabase **SQL Editor** to enable persistent `library_entries` and `user_requests` tables, then start the server:
 ```bash
 npm run dev
 ```

@@ -23,10 +23,8 @@ export default function AuthPage({ initialMode }: AuthPageProps) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
-  const [reConfirmPassword, setReConfirmPassword] = useState('');
   const [showPw, setShowPw] = useState(false);
   const [showConfirmPw, setShowConfirmPw] = useState(false);
-  const [showReConfirmPw, setShowReConfirmPw] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
@@ -64,10 +62,6 @@ export default function AuthPage({ initialMode }: AuthPageProps) {
         setError('Confirm Password does not match Password.');
         return;
       }
-      if (reConfirmPassword !== confirmPassword || reConfirmPassword !== password) {
-        setError('Re-confirm Password does not match Password.');
-        return;
-      }
     }
 
     setLoading(true);
@@ -92,7 +86,6 @@ export default function AuthPage({ initialMode }: AuthPageProps) {
   const switchMode = (toRegister: boolean) => {
     setIsRegister(toRegister);
     setConfirmPassword('');
-    setReConfirmPassword('');
     setError('');
   };
 
@@ -116,16 +109,6 @@ export default function AuthPage({ initialMode }: AuthPageProps) {
           onChange: setConfirmPassword,
           visible: showConfirmPw,
           toggle: () => setShowConfirmPw((v) => !v),
-          autoComplete: 'new-password',
-        },
-        {
-          id: 'auth-reconfirm-password',
-          label: 'Re-confirm Password',
-          placeholder: 'Re-confirm password',
-          value: reConfirmPassword,
-          onChange: setReConfirmPassword,
-          visible: showReConfirmPw,
-          toggle: () => setShowReConfirmPw((v) => !v),
           autoComplete: 'new-password',
         },
       ]

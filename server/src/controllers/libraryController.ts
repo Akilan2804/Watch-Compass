@@ -21,10 +21,13 @@ function extractExternalId(idParam: string): string {
 function shouldFallbackLibrary(error: any): boolean {
   if (!error) return false;
   const msg = `${error.message || ''} ${error.code || ''}`;
-  return (
+  const fallback =
     isNetworkOrDnsError(error) ||
-    /schema cache|row-level security|42501|invalid api key|permission denied/i.test(msg)
-  );
+    /schema cache|row-level security|42501|invalid api key|permission denied/i.test(msg);
+  if (fallback) {
+    console.warn('⚠️ Supabase library fallback triggered:', error.code || 'ERR', error.message || '');
+  }
+  return fallback;
 }
 
 const mapSupabaseEntry = (row: any) => ({

@@ -27,10 +27,13 @@ function isOwnerUser(user: any): boolean {
 function shouldFallbackRequestStore(error: any): boolean {
   if (!error) return false;
   const msg = `${error.message || ''} ${error.code || ''}`;
-  return (
+  const fallback =
     isNetworkOrDnsError(error) ||
-    /does not exist|schema cache|42P01|PGRST205|row-level security|42501|invalid api key|permission denied/i.test(msg)
-  );
+    /does not exist|schema cache|42P01|PGRST205|row-level security|42501|invalid api key|permission denied/i.test(msg);
+  if (fallback) {
+    console.warn('⚠️ Supabase requests fallback triggered:', error.code || 'ERR', error.message || '');
+  }
+  return fallback;
 }
 
 const mapSupabaseRequest = (row: any) => ({

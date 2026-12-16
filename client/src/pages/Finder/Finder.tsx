@@ -146,6 +146,7 @@ export default function Finder() {
   const [searchResults, setSearchResults] = useState<NormalizedTitle[] | null>(null);
   const [isSearching, setIsSearching] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [fetchError, setFetchError] = useState('');
   const activeQueryIdRef = useRef(0);
   const filterSignature = `${type}|${selectedGenres.join(',')}|${selectedLanguage}|${selectedProvider}|${yearFilter}|${sort}`;
   const [pageState, setPageState] = useState<{ sig: string; page: number }>({
@@ -243,6 +244,7 @@ export default function Finder() {
   const handleSearch = useCallback(async () => {
     const reqId = ++activeQueryIdRef.current;
     setLoading(true);
+    setFetchError('');
     try {
       const res = await finderAPI.find(buildFinderParams(currentPage, 1));
       if (activeQueryIdRef.current !== reqId) return;
@@ -257,6 +259,9 @@ export default function Finder() {
       setHasMore(Boolean(res.data.hasMore));
     } catch (err) {
       console.error('Finder error:', err);
+      if (activeQueryIdRef.current === reqId) {
+        setFetchError('Unable to fetch titles right now. The server may be waking up.');
+      }
     } finally {
       if (activeQueryIdRef.current === reqId) {
         setLoading(false);
@@ -824,6 +829,15 @@ export default function Finder() {
                 </div>
               )}
             </>
+          ) : fetchError ? (
+            <div className="simkl-empty-state">
+              <span className="empty-icon">📡</span>
+              <h3>Could not load {pageTitle}</h3>
+              <p>{fetchError}</p>
+              <button className="btn btn-primary" onClick={handleSearch}>
+                Retry
+              </button>
+            </div>
           ) : (
             <div className="simkl-empty-state">
               <span className="empty-icon">📺</span>

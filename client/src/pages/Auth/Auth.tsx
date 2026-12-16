@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { FiLock, FiMail, FiUser, FiEye, FiEyeOff } from 'react-icons/fi';
 import { useAuth } from '../../hooks/useAuth';
@@ -9,6 +9,7 @@ interface AuthPageProps {
 }
 
 const BG = '/auth-bg.jpg';
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export default function AuthPage({ initialMode }: AuthPageProps) {
   const location = useLocation();
@@ -18,44 +19,128 @@ export default function AuthPage({ initialMode }: AuthPageProps) {
   const isRegisterRoute = initialMode === 'register' || location.pathname === '/register';
   const [isRegister, setIsRegister] = useState(isRegisterRoute);
 
-  const [name, setName]         = useState('');
-  const [email, setEmail]       = useState('');
+  const [name, setName] = useState('');
+  const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [showPw, setShowPw]     = useState(false);
-  const [error, setError]       = useState('');
-  const [loading, setLoading]   = useState(false);
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [reConfirmPassword, setReConfirmPassword] = useState('');
+  const [showPw, setShowPw] = useState(false);
+  const [showConfirmPw, setShowConfirmPw] = useState(false);
+  const [showReConfirmPw, setShowReConfirmPw] = useState(false);
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(false);
 
-  if (user) { navigate('/'); }
+  useEffect(() => {
+    if (user) {
+      navigate('/', { replace: true });
+    }
+  }, [user, navigate]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
+
+    const normalizedEmail = email.trim().toLowerCase();
+    const trimmedName = name.trim();
+
+    if (isRegister && trimmedName.length < 2) {
+      setError('Please enter your full name (at least 2 characters).');
+      return;
+    }
+    if (!EMAIL_REGEX.test(normalizedEmail)) {
+      setError('Please enter a valid email address.');
+      return;
+    }
+    if (!password) {
+      setError('Please enter your password.');
+      return;
+    }
+    if (isRegister) {
+      if (password.length < 6) {
+        setError('Password must be at least 6 characters.');
+        return;
+      }
+      if (password !== confirmPassword) {
+        setError('Confirm Password does not match Password.');
+        return;
+      }
+      if (reConfirmPassword !== confirmPassword || reConfirmPassword !== password) {
+        setError('Re-confirm Password does not match Password.');
+        return;
+      }
+    }
+
     setLoading(true);
     try {
       if (isRegister) {
-        if (!name.trim()) throw new Error('Please enter your name');
-        await register(name, email, password);
+        await register(trimmedName, normalizedEmail, password);
       } else {
-        await login(email, password);
+        await login(normalizedEmail, password);
       }
-      navigate('/');
+      navigate('/', { replace: true });
     } catch (err: any) {
-      setError(err.response?.data?.message || err.message || 'Authentication failed. Please check your credentials.');
+      if (!err?.response) {
+        setError('Unable to reach the Watch Compass server. Please wait a moment and try again.');
+      } else {
+        setError(err.response?.data?.message || err.message || 'Authentication failed. Please check your credentials.');
+      }
     } finally {
       setLoading(false);
     }
   };
 
-  const fillDemo = () => {
-    setEmail('cinephile@watchcompass.com');
-    setPassword('Compass123!');
-    setIsRegister(false);
-  };
-
   const switchMode = (toRegister: boolean) => {
     setIsRegister(toRegister);
+    setConfirmPassword('');
+    setReConfirmPassword('');
     setError('');
   };
+
+  const passwordFields = isRegister
+    ? [
+        {
+          id: 'auth-password',
+          label: 'Password',
+          placeholder: 'Create password (min 6 characters)',
+          value: password,
+          onChange: setPassword,
+          visible: showPw,
+          toggle: () => setShowPw((v) => !v),
+          autoComplete: 'new-password',
+        },
+        {
+          id: 'auth-confirm-password',
+          label: 'Confirm Password',
+          placeholder: 'Confirm password',
+          value: confirmPassword,
+          onChange: setConfirmPassword,
+          visible: showConfirmPw,
+          toggle: () => setShowConfirmPw((v) => !v),
+          autoComplete: 'new-password',
+        },
+        {
+          id: 'auth-reconfirm-password',
+          label: 'Re-confirm Password',
+          placeholder: 'Re-confirm password',
+          value: reConfirmPassword,
+          onChange: setReConfirmPassword,
+          visible: showReConfirmPw,
+          toggle: () => setShowReConfirmPw((v) => !v),
+          autoComplete: 'new-password',
+        },
+      ]
+    : [
+        {
+          id: 'auth-password',
+          label: 'Password',
+          placeholder: 'Enter your password',
+          value: password,
+          onChange: setPassword,
+          visible: showPw,
+          toggle: () => setShowPw((v) => !v),
+          autoComplete: 'current-password',
+        },
+      ];
 
   return (
     <div className="auth-root">
@@ -112,7 +197,7 @@ export default function AuthPage({ initialMode }: AuthPageProps) {
 
           {/* Error */}
           {error && (
-            <div className="auth-error">
+            <div className="auth-error" role="alert">
               <span>⚠</span> {error}
             </div>
           )}
@@ -121,14 +206,15 @@ export default function AuthPage({ initialMode }: AuthPageProps) {
           <form onSubmit={handleSubmit} className="auth-form" noValidate>
             {isRegister && (
               <div className="auth-field">
-                <label>Full Name</label>
+                <label htmlFor="auth-full-name">Full Name</label>
                 <div className="auth-input-wrap">
                   <FiUser className="auth-input-icon" />
                   <input
+                    id="auth-full-name"
                     type="text"
                     placeholder="Your Name"
                     value={name}
-                    onChange={e => setName(e.target.value)}
+                    onChange={(e) => setName(e.target.value)}
                     autoComplete="name"
                     required
                   />
@@ -137,43 +223,50 @@ export default function AuthPage({ initialMode }: AuthPageProps) {
             )}
 
             <div className="auth-field">
-              <label>Email Address</label>
+              <label htmlFor="auth-email">Email Address</label>
               <div className="auth-input-wrap">
                 <FiMail className="auth-input-icon" />
                 <input
+                  id="auth-email"
                   type="email"
                   placeholder="you@example.com"
                   value={email}
-                  onChange={e => setEmail(e.target.value)}
+                  onChange={(e) => setEmail(e.target.value)}
                   autoComplete="email"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
                   required
                 />
               </div>
             </div>
 
-            <div className="auth-field">
-              <label>Password</label>
-              <div className="auth-input-wrap">
-                <FiLock className="auth-input-icon" />
-                <input
-                  type={showPw ? 'text' : 'password'}
-                  placeholder="••••••••"
-                  value={password}
-                  onChange={e => setPassword(e.target.value)}
-                  autoComplete={isRegister ? 'new-password' : 'current-password'}
-                  required
-                />
-                <button
-                  type="button"
-                  className="auth-pw-toggle"
-                  onClick={() => setShowPw(v => !v)}
-                  tabIndex={-1}
-                  aria-label={showPw ? 'Hide password' : 'Show password'}
-                >
-                  {showPw ? <FiEyeOff /> : <FiEye />}
-                </button>
+            {passwordFields.map((field) => (
+              <div className="auth-field" key={field.id}>
+                <label htmlFor={field.id}>{field.label}</label>
+                <div className="auth-input-wrap">
+                  <FiLock className="auth-input-icon" />
+                  <input
+                    id={field.id}
+                    type={field.visible ? 'text' : 'password'}
+                    placeholder={field.placeholder}
+                    value={field.value}
+                    onChange={(e) => field.onChange(e.target.value)}
+                    autoComplete={field.autoComplete}
+                    required
+                  />
+                  <button
+                    type="button"
+                    className="auth-pw-toggle"
+                    onClick={field.toggle}
+                    tabIndex={-1}
+                    aria-label={field.visible ? `Hide ${field.label}` : `Show ${field.label}`}
+                  >
+                    {field.visible ? <FiEyeOff /> : <FiEye />}
+                  </button>
+                </div>
               </div>
-            </div>
+            ))}
 
             <button
               type="submit"
@@ -190,18 +283,6 @@ export default function AuthPage({ initialMode }: AuthPageProps) {
               )}
             </button>
           </form>
-
-          {/* Divider */}
-          <div className="auth-divider">
-            <span />
-            <small>or</small>
-            <span />
-          </div>
-
-          {/* Demo account */}
-          <button type="button" className="auth-demo-btn" onClick={fillDemo}>
-            🎬 Try Demo Account
-          </button>
 
           {/* Footer switch */}
           <p className="auth-switch-text">

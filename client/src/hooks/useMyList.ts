@@ -25,6 +25,7 @@ export interface MyListItem {
   genres: string[];
   status: MyListStatus;
   addedAt: string;
+  syncedToCloud?: boolean;
 }
 
 function getStorageKey(user: { id?: string; email?: string } | null): string {
@@ -73,7 +74,7 @@ export function useMyList() {
     } catch {}
   }, []);
 
-  // Fetch & merge user's cloud library on login / account switch
+  // Fetch & merge user's cloud library on login / account switch, and push any local-only items up to cloud
   useEffect(() => {
     if (!user) return;
 
@@ -83,41 +84,79 @@ export function useMyList() {
       .then((res) => {
         if (cancelled) return;
         const remoteEntries: any[] = res.data?.entries || [];
-        if (remoteEntries.length === 0) return;
+        const remoteExtIds = new Set(remoteEntries.map((e) => String(e.externalId)));
 
-        setListState((prev) => {
-          const baseItems = prev.key === storageKey ? prev.items : readList(storageKey);
-          const map = new Map<string, MyListItem>();
-          for (const item of baseItems) {
-            map.set(String(item.externalId), item);
+        const currentLocal = readList(storageKey);
+        const localByExtId = new Map<string, MyListItem>();
+        for (const item of currentLocal) {
+          localByExtId.set(String(item.externalId), item);
+        }
+
+        const mergedMap = new Map<string, MyListItem>();
+
+        // Keep local-only items that haven't synced to cloud yet and push them to cloud
+        const unsyncedToPush: MyListItem[] = [];
+        for (const item of currentLocal) {
+          const extId = String(item.externalId);
+          if (!remoteExtIds.has(extId) && !item.syncedToCloud) {
+            mergedMap.set(extId, item);
+            unsyncedToPush.push(item);
           }
-          for (const e of remoteEntries) {
-            const extId = String(e.externalId);
-            if (!map.has(extId)) {
-              const rawStatus = String(e.status || 'watching');
-              const status: MyListStatus =
-                rawStatus === 'completed' || rawStatus === 'favourite' || rawStatus === 'watching'
-                  ? rawStatus
-                  : 'watching';
-              map.set(extId, {
-                id: String(e._id || e.id || `${e.source}-${extId}`),
-                externalId: extId,
-                source: String(e.source || 'tmdb'),
-                type: (e.type as MyListItem['type']) || 'movie',
-                title: String(e.title || ''),
-                posterPath: String(e.posterPath || ''),
-                rating: 0,
-                year: null,
-                genres: [],
-                status,
-                addedAt: e.createdAt || new Date().toISOString(),
-              });
-            }
-          }
-          const merged = Array.from(map.values());
-          writeList(storageKey, merged);
-          return { key: storageKey, items: merged };
-        });
+        }
+
+        // Merge cloud entries as the authoritative source across devices
+        for (const e of remoteEntries) {
+          const extId = String(e.externalId);
+          const localMatch = localByExtId.get(extId);
+          const rawStatus = String(e.status || 'watching');
+          const status: MyListStatus =
+            rawStatus === 'completed' || rawStatus === 'favourite' || rawStatus === 'watching'
+              ? rawStatus
+              : 'watching';
+          mergedMap.set(extId, {
+            id: String(e._id || e.id || localMatch?.id || `${e.source}-${extId}`),
+            externalId: extId,
+            source: String(e.source || localMatch?.source || 'tmdb'),
+            type: (e.type as MyListItem['type']) || localMatch?.type || 'movie',
+            title: String(e.title || localMatch?.title || ''),
+            posterPath: String(e.posterPath || localMatch?.posterPath || ''),
+            rating: localMatch?.rating || Number(e.userRating) || 0,
+            year: localMatch?.year ?? null,
+            genres: localMatch?.genres || [],
+            status,
+            addedAt: e.createdAt || localMatch?.addedAt || new Date().toISOString(),
+            syncedToCloud: true,
+          });
+        }
+
+        const merged = Array.from(mergedMap.values());
+        writeList(storageKey, merged);
+        setListState({ key: storageKey, items: merged });
+
+        // Backfill any unsynced local additions to cloud so other devices receive them
+        for (const item of unsyncedToPush) {
+          libraryAPI
+            .add({
+              externalId: String(item.externalId),
+              source: item.source,
+              type: item.type,
+              status: item.status === 'plan_to_watch' ? 'watching' : item.status,
+              title: item.title,
+              posterPath: item.posterPath,
+            })
+            .then((addRes) => {
+              if (cancelled) return;
+              const dbId = addRes.data?.entry?.id || addRes.data?.entry?._id;
+              const latest = readList(storageKey).map((entry) =>
+                entry.externalId === String(item.externalId)
+                  ? { ...entry, id: dbId ? String(dbId) : entry.id, syncedToCloud: true }
+                  : entry
+              );
+              writeList(storageKey, latest);
+              setListState({ key: storageKey, items: latest });
+            })
+            .catch(() => {});
+        }
       })
       .catch(() => {
         // Offline or backend unavailable — isolated per-user localStorage still active
@@ -199,9 +238,10 @@ export function useMyList() {
           })
           .then((res) => {
             const dbId = res.data?.entry?.id || res.data?.entry?._id;
-            if (!dbId) return;
             const latest = readList(key).map((item) =>
-              item.externalId === extId ? { ...item, id: String(dbId) } : item
+              item.externalId === extId
+                ? { ...item, id: dbId ? String(dbId) : item.id, syncedToCloud: true }
+                : item
             );
             writeList(key, latest);
             setListState({ key, items: latest });

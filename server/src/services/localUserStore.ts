@@ -89,12 +89,7 @@ export async function verifyFallbackUser(
 ): Promise<LocalUserRecord | null> {
   hydrateFromDisk();
   const normalizedEmail = email.trim().toLowerCase();
-  let record = memoryUsers.get(normalizedEmail);
-
-  // Auto-provision demo account if needed
-  if (!record && normalizedEmail === 'cinephile@watchcompass.com' && password === 'Compass123!') {
-    record = await createFallbackUser('Cinephile Demo', normalizedEmail, password);
-  }
+  const record = memoryUsers.get(normalizedEmail);
 
   if (!record) return null;
   const ok = await bcrypt.compare(password, record.passwordHash);

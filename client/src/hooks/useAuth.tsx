@@ -1,5 +1,5 @@
 import { createContext, useContext, useState, useEffect, type ReactNode } from 'react';
-import { authAPI } from '../services/api';
+import { authAPI, setStoredAuthToken, clearStoredAuthToken } from '../services/api';
 import type { User } from '../types';
 
 interface AuthContextType {
@@ -27,24 +27,40 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     authAPI.getMe()
       .then((res) => setUser(res.data.user))
-      .catch(() => setUser(null))
+      .catch((err) => {
+        if (err?.response?.status === 401) {
+          clearStoredAuthToken();
+        }
+        setUser(null);
+      })
       .finally(() => setLoading(false));
   }, []);
 
   const login = async (email: string, password: string) => {
-    const res = await authAPI.login({ email, password });
+    const normalizedEmail = email.trim().toLowerCase();
+    const res = await authAPI.login({ email: normalizedEmail, password });
+    if (res.data?.token) {
+      setStoredAuthToken(res.data.token);
+    }
     setUser(res.data.user);
   };
 
   const register = async (name: string, email: string, password: string) => {
-    const res = await authAPI.register({ name, email, password });
+    const normalizedEmail = email.trim().toLowerCase();
+    const res = await authAPI.register({ name: name.trim(), email: normalizedEmail, password });
+    if (res.data?.token) {
+      setStoredAuthToken(res.data.token);
+    }
     setUser(res.data.user);
   };
 
   const logout = async () => {
     try {
       await authAPI.logout();
+    } catch {
+      // Clear client session state even if network call fails
     } finally {
+      clearStoredAuthToken();
       try {
         localStorage.removeItem('wc_my_list');
         sessionStorage.removeItem('wc_last_random_pick');

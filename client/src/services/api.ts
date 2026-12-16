@@ -1,12 +1,69 @@
 import axios from 'axios';
 
 const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
+const AUTH_TOKEN_KEY = 'wc_auth_token';
+
+export function getStoredAuthToken(): string {
+  try {
+    return localStorage.getItem(AUTH_TOKEN_KEY) || '';
+  } catch {
+    return '';
+  }
+}
+
+export function setStoredAuthToken(token: string): void {
+  try {
+    if (token) {
+      localStorage.setItem(AUTH_TOKEN_KEY, token);
+    }
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export function clearStoredAuthToken(): void {
+  try {
+    localStorage.removeItem(AUTH_TOKEN_KEY);
+  } catch {
+    // Ignore storage errors
+  }
+}
 
 const api = axios.create({
   baseURL: API_BASE,
   withCredentials: true,
   timeout: 60000,
 });
+
+// Send Bearer token on every request so auth + library work even when third-party cookies are blocked on mobile/cross-origin browsers
+api.interceptors.request.use((reqConfig) => {
+  const token = getStoredAuthToken();
+  if (token) {
+    reqConfig.headers = reqConfig.headers ?? {};
+    if (!reqConfig.headers.Authorization) {
+      reqConfig.headers.Authorization = `Bearer ${token}`;
+    }
+  }
+  return reqConfig;
+});
+
+// Auto-retry idempotent GET requests once on transient network / Render cold-start 502-504 errors
+api.interceptors.response.use(
+  (response) => response,
+  async (error) => {
+    const reqConfig = error?.config as (typeof error.config & { _retried?: boolean }) | undefined;
+    const method = reqConfig?.method?.toLowerCase();
+    const status = error?.response?.status;
+    const isTransient = !error?.response || (typeof status === 'number' && status >= 502 && status <= 504);
+
+    if (reqConfig && method === 'get' && !reqConfig._retried && isTransient) {
+      reqConfig._retried = true;
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      return api(reqConfig);
+    }
+    return Promise.reject(error);
+  }
+);
 
 // ──────────────────────────────────────────────────────────
 // Auth

@@ -4,7 +4,7 @@ import mongoose from 'mongoose';
 import { z } from 'zod';
 import User from '../models/User';
 import { config } from '../config';
-import { supabaseUser } from '../config/supabase';
+import { supabase, supabaseUser } from '../config/supabase';
 import { AuthRequest } from '../middleware/auth';
 import {
   createFallbackUser,
@@ -66,8 +66,59 @@ export const register = async (req: Request, res: Response): Promise<void> => {
     const { password } = parsed.data;
 
     // ── Supabase path ──
-    let useLocalFallback = !supabaseUser;
-    if (supabaseUser) {
+    let useLocalFallback = !supabase && !supabaseUser;
+    if (supabase) {
+      try {
+        const { data, error } = await supabase.auth.admin.createUser({
+          email,
+          password,
+          email_confirm: true,
+          user_metadata: {
+            name,
+            role: 'user',
+            avatar: '',
+            preferences: {
+              favoriteGenres: [],
+              preferredTypes: ['movie', 'series', 'anime'],
+              preferredLanguages: [],
+            },
+          },
+        });
+
+        const isSupaEmailRateLimit = Boolean(error && /rate limit|too many requests/i.test(error.message || ''));
+        if (error && (isNetworkOrDnsError(error) || isSupaEmailRateLimit)) {
+          console.warn('⚠️ Supabase admin unavailable/rate-limited during registration, falling back:', error.message);
+          useLocalFallback = true;
+        } else if (error || !data?.user) {
+          const msg = error?.message || 'Registration failed.';
+          const isDuplicate = /already|exists|registered/i.test(msg);
+          res.status(400).json({
+            success: false,
+            message: isDuplicate ? 'Email already registered.' : msg,
+          });
+          return;
+        } else {
+          const resolvedName = (data.user.user_metadata?.name as string) || name;
+          const token = createToken(data.user.id, resolvedName, data.user.email);
+          setCookieToken(res, token);
+
+          res.status(201).json({
+            success: true,
+            message: 'Account created successfully.',
+            token,
+            user: formatSupabaseUser(data.user),
+          });
+          return;
+        }
+      } catch (supaErr) {
+        if (isNetworkOrDnsError(supaErr)) {
+          console.warn('⚠️ Supabase admin network exception during registration, using fallback.');
+          useLocalFallback = true;
+        } else {
+          throw supaErr;
+        }
+      }
+    } else if (supabaseUser) {
       try {
         const { data, error } = await supabaseUser.auth.signUp({
           email,
@@ -93,7 +144,7 @@ export const register = async (req: Request, res: Response): Promise<void> => {
         } else if (error || !data?.user) {
           const msg = error?.message || 'Registration failed.';
           const isDuplicate = /already|exists|registered/i.test(msg);
-          res.status(isDuplicate ? 400 : 400).json({
+          res.status(400).json({
             success: false,
             message: isDuplicate ? 'Email already registered.' : msg,
           });
@@ -106,6 +157,7 @@ export const register = async (req: Request, res: Response): Promise<void> => {
           res.status(201).json({
             success: true,
             message: 'Account created successfully.',
+            token,
             user: formatSupabaseUser(data.user),
           });
           return;
@@ -135,6 +187,7 @@ export const register = async (req: Request, res: Response): Promise<void> => {
       res.status(201).json({
         success: true,
         message: 'Account created successfully.',
+        token,
         user: {
           id: user._id,
           name: user.name,
@@ -156,6 +209,7 @@ export const register = async (req: Request, res: Response): Promise<void> => {
       res.status(201).json({
         success: true,
         message: 'Account created successfully.',
+        token,
         user: {
           id: localUser.id,
           name: localUser.name,
@@ -194,37 +248,14 @@ export const login = async (req: Request, res: Response): Promise<void> => {
     let useLocalFallback = !supabaseUser;
     if (supabaseUser) {
       try {
-        let { data, error } = await supabaseUser.auth.signInWithPassword({ email, password });
+        const { data, error } = await supabaseUser.auth.signInWithPassword({ email, password });
 
         if (error && isNetworkOrDnsError(error)) {
           console.warn('⚠️ Supabase unreachable during login, using resilient fallback:', error.message);
           useLocalFallback = true;
         } else {
-          // Auto-provision demo account on first click
-          if (error && email === 'cinephile@watchcompass.com' && password === 'Compass123!') {
-            const created = await supabaseUser.auth.signUp({
-              email,
-              password,
-              options: {
-                data: {
-                  name: 'Cinephile Demo',
-                  role: 'user',
-                  avatar: '',
-                  preferences: {
-                    favoriteGenres: [],
-                    preferredTypes: ['movie', 'series', 'anime'],
-                    preferredLanguages: [],
-                  },
-                },
-              },
-            });
-            if (created.data?.user) {
-              ({ data, error } = await supabaseUser.auth.signInWithPassword({ email, password }));
-            }
-          }
-
           if (error || !data?.user) {
-            // Check local/Mongo fallback for accounts created during Supabase rate limits or demo clicks
+            // Check local/Mongo fallback for legacy accounts created during earlier fallbacks
             useLocalFallback = true;
           } else {
             const u = data.user;
@@ -235,6 +266,7 @@ export const login = async (req: Request, res: Response): Promise<void> => {
             res.json({
               success: true,
               message: 'Logged in successfully.',
+              token,
               user: formatSupabaseUser(u),
             });
             return;
@@ -264,6 +296,7 @@ export const login = async (req: Request, res: Response): Promise<void> => {
       res.json({
         success: true,
         message: 'Logged in successfully.',
+        token,
         user: {
           id: user._id,
           name: user.name,
@@ -289,6 +322,7 @@ export const login = async (req: Request, res: Response): Promise<void> => {
     res.json({
       success: true,
       message: 'Logged in successfully.',
+      token,
       user: {
         id: localUser.id,
         name: localUser.name,

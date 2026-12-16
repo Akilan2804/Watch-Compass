@@ -25,7 +25,7 @@ export default function AuthPage({ initialMode }: AuthPageProps) {
   const [error, setError]       = useState('');
   const [loading, setLoading]   = useState(false);
 
-  if (user) { navigate('/finder'); }
+  if (user) { navigate('/'); }
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -38,7 +38,7 @@ export default function AuthPage({ initialMode }: AuthPageProps) {
       } else {
         await login(email, password);
       }
-      navigate('/finder');
+      navigate('/');
     } catch (err: any) {
       setError(err.response?.data?.message || err.message || 'Authentication failed. Please check your credentials.');
     } finally {

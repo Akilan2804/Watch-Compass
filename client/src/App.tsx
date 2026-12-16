@@ -9,6 +9,7 @@ import Library from './pages/Library/Library';
 import Premieres from './pages/Premieres/Premieres';
 import Trending from './pages/Trending/Trending';
 import Requests from './pages/Requests/Requests';
+import Entry from './pages/Entry/Entry';
 import AuthPage from './pages/Auth/Auth';
 import './App.css';
 
@@ -48,7 +49,7 @@ function ProtectedRoute({ children }: { children: ReactNode }) {
 function AuthRoute({ children }: { children: ReactNode }) {
   const { user, loading } = useAuth();
   if (loading) return null;
-  if (user) return <Navigate to="/finder" replace />;
+  if (user) return <Navigate to="/" replace />;
   return <>{children}</>;
 }
 
@@ -62,7 +63,7 @@ function AppRoutes() {
           <Route path="/register" element={<AuthRoute><AuthPage initialMode="register" /></AuthRoute>} />
 
           {/* Protected app routes */}
-          <Route path="/"          element={<ProtectedRoute><Finder /></ProtectedRoute>} />
+          <Route path="/"          element={<ProtectedRoute><Entry /></ProtectedRoute>} />
           <Route path="/home"      element={<ProtectedRoute><Finder /></ProtectedRoute>} />
           <Route path="/finder"    element={<ProtectedRoute><Finder /></ProtectedRoute>} />
           <Route path="/compass"   element={<ProtectedRoute><Compass /></ProtectedRoute>} />

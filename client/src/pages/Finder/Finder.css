@@ -907,7 +907,7 @@
 .load-more-catalog-bar {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: center;
   flex-wrap: wrap;
   gap: 1rem;
   margin-top: 1.5rem;
@@ -917,19 +917,11 @@
   border: 1px solid rgba(91, 15, 24, 0.45);
 }
 
-.catalog-total-pill {
-  font-size: 0.82rem;
-  color: #d9ccba;
-}
-
-.catalog-total-pill strong {
-  color: #F8F1E7;
-}
-
 .catalog-expand-actions {
   display: flex;
   align-items: center;
-  gap: 0.65rem;
+  justify-content: center;
+  gap: 0.75rem;
   flex-wrap: wrap;
 }
 

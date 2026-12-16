@@ -140,8 +140,6 @@ export default function Finder() {
 
   // Results + 20-per-page catalog pagination (backing 5,000+ titles cleanly across pages)
   const [results, setResults] = useState<NormalizedTitle[]>([]);
-  const [totalAvailable, setTotalAvailable] = useState<number>(0);
-  const [totalPages, setTotalPages] = useState<number>(1);
   const [hasMore, setHasMore] = useState<boolean>(false);
   const [searchResults, setSearchResults] = useState<NormalizedTitle[] | null>(null);
   const [isSearching, setIsSearching] = useState(false);
@@ -254,8 +252,6 @@ export default function Finder() {
         items = [...items].reverse();
       }
       setResults(items);
-      setTotalAvailable(res.data.totalAvailable || items.length);
-      setTotalPages(Math.max(1, res.data.totalPages || 1));
       setHasMore(Boolean(res.data.hasMore));
     } catch (err) {
       console.error('Finder error:', err);
@@ -631,15 +627,6 @@ export default function Finder() {
                   <FiFilter /> Show Filters
                 </button>
               )}
-              <span className="results-count-number">
-                {loading || isSearching
-                  ? 'Searching...'
-                  : `${displayedItems.length.toLocaleString()} titles${
-                      !searchQuery.trim() && totalAvailable > displayedItems.length
-                        ? ` · Page ${currentPage} of ${totalPages.toLocaleString()} (${totalAvailable.toLocaleString()} in catalog)`
-                        : ''
-                    }`}
-              </span>
             </div>
 
             <div className="results-right-controls">
@@ -803,11 +790,6 @@ export default function Finder() {
               {/* Clean 20-per-page Catalog Pagination */}
               {!searchQuery.trim() && (currentPage > 1 || hasMore) && (
                 <div className="load-more-catalog-bar">
-                  <span className="catalog-total-pill">
-                    Showing <strong>{displayedItems.length}</strong> titles on Page{' '}
-                    <strong>{currentPage}</strong> of <strong>{totalPages.toLocaleString()}</strong> (
-                    <strong>{totalAvailable.toLocaleString()}</strong> in catalog)
-                  </span>
                   <div className="catalog-expand-actions">
                     <button
                       type="button"

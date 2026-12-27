@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { FiChevronLeft, FiChevronRight } from 'react-icons/fi';
 import { titlesAPI } from '../../services/api';
@@ -19,25 +19,30 @@ export default function TitleDetail() {
   const [error, setError] = useState('');
   const recsScrollRef = useRef<HTMLDivElement>(null);
 
-  const loadDetail = useCallback(async () => {
-    if (!source || !id) return;
-    setLoading(true);
-    setError('');
-    try {
-      const res = await titlesAPI.detail(source, id, typeParam);
-      setTitleData(res.data.normalized);
-      setRawData(res.data.raw);
-    } catch (err: any) {
-      console.error(err);
-      setError('Failed to load title details.');
-    } finally {
-      setLoading(false);
-    }
-  }, [source, id, typeParam]);
-
   useEffect(() => {
-    loadDetail();
-  }, [loadDetail]);
+    if (!source || !id) return;
+    let cancelled = false;
+
+    titlesAPI.detail(source, id, typeParam)
+      .then((res) => {
+        if (cancelled) return;
+        setTitleData(res.data.normalized);
+        setRawData(res.data.raw);
+        setError('');
+      })
+      .catch((err: any) => {
+        if (cancelled) return;
+        console.error(err);
+        setError('Failed to load title details.');
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [source, id, typeParam]);
 
   if (loading) {
     return (

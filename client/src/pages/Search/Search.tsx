@@ -263,9 +263,8 @@ export default function Search() {
       return () => clearTimeout(clearTimer);
     }
 
-    setLoading(true);
-
     const timer = setTimeout(async () => {
+      setLoading(true);
       try {
         const res = await titlesAPI.search(trimmed, 1);
         const fetched: NormalizedTitle[] = res.data.results || [];

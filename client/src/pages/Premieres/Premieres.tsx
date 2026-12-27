@@ -432,7 +432,27 @@ export default function Premieres() {
   };
 
   useEffect(() => {
-    fetchPremieres(1);
+    let cancelled = false;
+    titlesAPI.premieres(1)
+      .then((res) => {
+        if (cancelled) return;
+        if (res.data && res.data.success && res.data.featured) {
+          setData(res.data);
+        } else {
+          setData(CLIENT_FALLBACK_PREMIERES);
+        }
+      })
+      .catch((err: any) => {
+        if (cancelled) return;
+        console.warn('Live API temporarily unreachable, using offline fallback data:', err);
+        setData(CLIENT_FALLBACK_PREMIERES);
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   // Close modal on Escape key

@@ -13,10 +13,11 @@ import {
   FiMessageSquare,
 } from 'react-icons/fi';
 import { FaDice } from 'react-icons/fa';
-import { finderAPI, libraryAPI, titlesAPI } from '../../services/api';
+import { finderAPI, titlesAPI } from '../../services/api';
 import type { NormalizedTitle } from '../../types';
 import { STREAMING_PROVIDERS } from '../../types';
 import { useAuth } from '../../hooks/useAuth';
+import { useMyList } from '../../hooks/useMyList';
 import TopBar from '../../components/TopBar/TopBar';
 import './Finder.css';
 
@@ -115,11 +116,12 @@ export default function Finder() {
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
   const { user } = useAuth();
+  const { list: myList } = useMyList();
 
-  // Primary mode: 'series' | 'movie' | 'anime'
-  const [type, setType] = useState<'series' | 'movie' | 'anime'>(
-    (searchParams.get('type') as any) || 'series'
-  );
+  // Primary mode derived directly from URL query params: 'series' | 'movie' | 'anime'
+  const urlType = searchParams.get('type');
+  const type: 'series' | 'movie' | 'anime' =
+    urlType === 'movie' || urlType === 'series' || urlType === 'anime' ? urlType : 'series';
 
   // Sub-bar tabs: 'mylist' | 'trending' | 'premieres'
   const [subTab] = useState<'mylist' | 'trending' | 'premieres'>('trending');
@@ -135,8 +137,11 @@ export default function Finder() {
   const [sortAsc] = useState(false); // direction locked to descending (button removed)
   const [hideWatched] = useState(false);
 
-  // Library cache for hide-watched and my-list tab
-  const [libraryIds, setLibraryIds] = useState<Set<string>>(new Set());
+  // Library cache derived from useMyList (avoids duplicate /api/library fetch)
+  const libraryIds = useMemo(
+    () => new Set<string>(myList.map((e) => String(e.externalId))),
+    [myList]
+  );
 
   // Results + 20-per-page catalog pagination (backing 5,000+ titles cleanly across pages)
   const [results, setResults] = useState<NormalizedTitle[]>([]);
@@ -171,24 +176,6 @@ export default function Finder() {
   });
   const [rollModalOpen, setRollModalOpen] = useState(false);
   const [isRolling, setIsRolling] = useState(false);
-
-  // Sync type from URL query params
-  useEffect(() => {
-    const urlType = searchParams.get('type');
-    if (urlType === 'movie' || urlType === 'series' || urlType === 'anime') {
-      setType(urlType);
-    }
-  }, [searchParams]);
-
-  // Load user library
-  useEffect(() => {
-    if (user) {
-      libraryAPI.getAll().then((res) => {
-        const ids = new Set<string>((res.data.entries || []).map((e: any) => String(e.externalId)));
-        setLibraryIds(ids);
-      }).catch(console.error);
-    }
-  }, [user]);
 
   // Clear random pick banner only when user modifies any filter
   const filterChangeInitRef = useRef(false);
@@ -265,9 +252,12 @@ export default function Finder() {
     }
   }, [buildFinderParams, currentPage, sortAsc]);
 
-  // Search when filters or currentPage change
+  // Search when filters or currentPage change (scheduled asynchronously to avoid cascading effect renders)
   useEffect(() => {
-    handleSearch();
+    const timer = setTimeout(() => {
+      void handleSearch();
+    }, 0);
+    return () => clearTimeout(timer);
   }, [handleSearch, subTab]);
 
   const handleSearchQueryChange = (val: string) => {
@@ -303,6 +293,13 @@ export default function Finder() {
 
   // Roll Random 3D tumbling dice (backgroundless) -> reveals random filtered pick
   const rollTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => {
+    return () => {
+      if (rollTimeoutRef.current) {
+        clearTimeout(rollTimeoutRef.current);
+      }
+    };
+  }, []);
   const handleRollDice = () => {
     // Pick strictly from user's actively filtered items matching active category
     const pool = (displayedItems.length > 0 ? displayedItems : results).filter((i) => i.type === type);
@@ -349,10 +346,10 @@ export default function Finder() {
   };
 
   // Real-time active filtering and sorting of displayed items
-  const displayedItems = useMemo(() => {
+  const displayedItems = (() => {
     // If user is searching via the search box, use searchResults
     if (searchResults !== null) {
-      let items = searchResults.filter((item) => {
+      const items = searchResults.filter((item) => {
         // Strict Type Enforcement: Only show titles matching the active tab
         if (item.type !== type) return false;
         // Language filter when active
@@ -372,7 +369,7 @@ export default function Finder() {
     // Normal browsing/filtering:
     // `results` is ALREADY retrieved from /api/finder with all filters:
     // type, genre, lang, provider, yearFrom, yearTo, and sort!
-    let items = results.filter((item) => {
+    const items = results.filter((item) => {
       // Strict Type Enforcement: Only show titles matching the active tab
       if (item.type !== type) return false;
       // 1. Hide Watched
@@ -383,7 +380,7 @@ export default function Finder() {
     });
 
     return items.slice(0, 20);
-  }, [results, searchResults, hideWatched, subTab, libraryIds, type, selectedLanguage]);
+  })();
 
   const pageTitle = type === 'series' ? 'TV SHOWS' : type === 'movie' ? 'MOVIES' : 'ANIME';
 
@@ -397,10 +394,10 @@ export default function Finder() {
             <button
               className={`cat-pill ${type === 'series' ? 'active' : ''}`}
               onClick={() => {
-                setType('series');
                 setSearchParams({ type: 'series' });
                 setSearchResults(null);
                 setSearchQuery('');
+                setIsSearching(false);
               }}
             >
               <FiTv size={13} style={{ marginRight: 6 }} /> TV SHOWS
@@ -408,10 +405,10 @@ export default function Finder() {
             <button
               className={`cat-pill ${type === 'movie' ? 'active' : ''}`}
               onClick={() => {
-                setType('movie');
                 setSearchParams({ type: 'movie' });
                 setSearchResults(null);
                 setSearchQuery('');
+                setIsSearching(false);
               }}
             >
               <FiFilm size={13} style={{ marginRight: 6 }} /> MOVIES
@@ -419,10 +416,10 @@ export default function Finder() {
             <button
               className={`cat-pill ${type === 'anime' ? 'active' : ''}`}
               onClick={() => {
-                setType('anime');
                 setSearchParams({ type: 'anime' });
                 setSearchResults(null);
                 setSearchQuery('');
+                setIsSearching(false);
               }}
             >
               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ marginRight: 6, display: 'inline-block', verticalAlign: 'middle' }}>
@@ -593,6 +590,8 @@ export default function Finder() {
                   setSelectedProvider('');
                   setSelectedLanguage('');
                   setSearchQuery('');
+                  setSearchResults(null);
+                  setIsSearching(false);
                   setYearFilter('');
                 }}
               >
@@ -832,6 +831,8 @@ export default function Finder() {
                   setSelectedProvider('');
                   setSelectedLanguage('');
                   setSearchQuery('');
+                  setSearchResults(null);
+                  setIsSearching(false);
                   setYearFilter('');
                 }}
               >

@@ -44,7 +44,7 @@ export interface LanguageOption {
   label: string;
 }
 
-export const LANGUAGES_LIST: LanguageOption[] = [
+const LANGUAGES_LIST: LanguageOption[] = [
   { code: 'all', name: 'All Languages', label: 'Worldwide' },
   { code: 'ta', name: 'Tamil', label: 'Tamil' },
   { code: 'en', name: 'English', label: 'English' },
@@ -344,25 +344,45 @@ export default function Trending() {
   const top10ScrollRef = useRef<HTMLDivElement>(null);
   const reqIdRef = useRef<number>(0);
 
-  const fetchTrendingData = async (genreId: string, languageCode: string) => {
+  const fetchTrendingData = (genreId: string, languageCode: string) => {
     const reqId = ++reqIdRef.current;
     setLoading(true);
-    try {
-      const res = await titlesAPI.trendingDaily(genreId, languageCode);
-      if (reqId === reqIdRef.current && res.data && res.data.success) {
-        setData(res.data);
-      }
-    } catch (err) {
-      console.warn('Live API request failed, displaying resilient dataset:', err);
-    } finally {
-      if (reqId === reqIdRef.current) {
-        setLoading(false);
-      }
-    }
+    titlesAPI.trendingDaily(genreId, languageCode)
+      .then((res) => {
+        if (reqId === reqIdRef.current && res.data && res.data.success) {
+          setData(res.data);
+        }
+      })
+      .catch((err) => {
+        console.warn('Live API request failed, displaying resilient dataset:', err);
+      })
+      .finally(() => {
+        if (reqId === reqIdRef.current) {
+          setLoading(false);
+        }
+      });
   };
 
   useEffect(() => {
-    fetchTrendingData(selectedGenreId, selectedLanguage);
+    let cancelled = false;
+    const reqId = ++reqIdRef.current;
+    titlesAPI.trendingDaily(selectedGenreId, selectedLanguage)
+      .then((res) => {
+        if (!cancelled && reqId === reqIdRef.current && res.data && res.data.success) {
+          setData(res.data);
+        }
+      })
+      .catch((err) => {
+        console.warn('Live API request failed, displaying resilient dataset:', err);
+      })
+      .finally(() => {
+        if (!cancelled && reqId === reqIdRef.current) {
+          setLoading(false);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [selectedGenreId, selectedLanguage]);
 
   // Horizontal scroll controls for Top 10 section
@@ -542,7 +562,11 @@ export default function Trending() {
                     id="genre-select"
                     className="filter-native-select"
                     value={selectedGenreId}
-                    onChange={(e) => setSelectedGenreId(e.target.value)}
+                    onChange={(e) => {
+                      const nextGenre = e.target.value;
+                      setSelectedGenreId(nextGenre);
+                      fetchTrendingData(nextGenre, selectedLanguage);
+                    }}
                   >
                     {data.genres.map((g) => (
                       <option key={g.id} value={g.id}>
@@ -564,7 +588,11 @@ export default function Trending() {
                     id="language-select"
                     className="filter-native-select"
                     value={selectedLanguage}
-                    onChange={(e) => setSelectedLanguage(e.target.value)}
+                    onChange={(e) => {
+                      const nextLang = e.target.value;
+                      setSelectedLanguage(nextLang);
+                      fetchTrendingData(selectedGenreId, nextLang);
+                    }}
                   >
                     {LANGUAGES_LIST.map((l) => (
                       <option key={l.code} value={l.code}>

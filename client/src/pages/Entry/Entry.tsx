@@ -1,16 +1,9 @@
 import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import {
   FiArrowRightCircle,
   FiShare2,
   FiCheck,
-  FiCompass,
-  FiFilm,
-  FiTv,
-  FiGlobe,
-  FiTrendingUp,
-  FiBookmark,
-  FiMessageSquare,
 } from 'react-icons/fi';
 import { FaTelegram, FaFacebookF, FaRedditAlien, FaXTwitter } from 'react-icons/fa6';
 import TopBar from '../../components/TopBar/TopBar';
@@ -160,15 +153,6 @@ export default function Entry() {
             Need a quick visual tour? Explore the full <strong className="entry-highlight-name">Global Finder</strong> interactive universe, track weekly hits in Trending and upcoming Premieres, or let us know if you want a new title update or spot any issue on the Requests page.
           </p>
 
-          <nav className="entry-quick-links" aria-label="Quick sections">
-            <Link to="/finder?type=movie" className="entry-quick-pill"><FiFilm /> Movies</Link>
-            <Link to="/finder?type=series" className="entry-quick-pill"><FiTv /> TV Shows</Link>
-            <Link to="/finder?type=anime" className="entry-quick-pill"><FiCompass /> Anime</Link>
-            <Link to="/search" className="entry-quick-pill"><FiGlobe /> Global Finder</Link>
-            <Link to="/trending" className="entry-quick-pill"><FiTrendingUp /> Trending</Link>
-            <Link to="/library" className="entry-quick-pill"><FiBookmark /> My List</Link>
-            <Link to="/requests" className="entry-quick-pill"><FiMessageSquare /> Requests</Link>
-          </nav>
         </article>
       </main>
     </div>
